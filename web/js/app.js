@@ -10,6 +10,11 @@ import { renderMarkdown, markdownToText } from './markdown.js';
 import { docStructure } from './doc-structure.js';
 import { initSimulationUI, predictionFieldHTML, timelineHTML, debriefCardHTML, askDebrief, afterRun } from './simulation-ui.js';
 import { initSandbox, viewSandbox, openToMap, teacherWorksTab } from './sandbox.js';
+import { initI18n, t as T, tr, getLang, setLang, onLangChange, langSwitchHTML, syncLangButtons, withLang } from './i18n.js';
+import { owl, subjectCover, icon } from './illustrations.js';
+import { openQuickStart, setDemoTarget, refreshQuickStart } from './quickstart.js';
+import { track, discoveriesHTML } from './discoveries.js';
+import { importerTab, initImporter, importedDocs } from './importer.js';
 import { PROVIDERS as ONLINE, keyOf, setKey, onlineProvider, setOnlineProvider, onlineLabel, onlineStatus, streamOnline, testKey, describe as describeOnline, Refused } from './online-browser.js';
 
 const app = document.getElementById('app');
@@ -34,7 +39,7 @@ const TREND_PAST = { up: 'вырос', down: 'уменьшился', same: 'не
 const ARROW = { up: '▲', down: '▼', same: '=' };
 
 const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(url); return r.json(); });
-const postJSON = (url, body, headers = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+const postJSON = (url, body, headers = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lang': getLang(), ...headers }, body: JSON.stringify({ lang: getLang(), ...body }) })
   .then(async (r) => {
     const data = await r.json().catch(() => ({}));
     if (r.status === 403 && headers['X-Teacher-Token']) { logoutTeacher(); throw new Error('Вход учителя истёк — введите PIN ещё раз'); }
@@ -53,14 +58,25 @@ const store = {
 
 // ---------- запуск ----------
 async function boot() {
+  await initI18n();
+  for (const id of ['lang-slot', 'lang-slot-drawer']) { const el = document.getElementById(id); if (el) el.innerHTML = langSwitchHTML(); }
   const [subjects, index, labs] = await Promise.all([getJSON('data/library/index.json'), getJSON('data/graphs/index.json'), getJSON('data/phet.json').catch(() => [])]);
   S.labs = labs;
   S.subjects = subjects;
+  getJSON('data/phet-i18n.json').then((d) => { S.labI18n = d; if (location.hash.startsWith('#/labs')) route(); }).catch(() => { S.labI18n = {}; });
+  setDemoTarget(() => (S.graphs?.[0] ? `#/explore/${encodeURIComponent(S.graphs[0].id)}` : '#/explore'));
   const parts = await Promise.all(subjects.map((s) => getJSON(`data/library/${s.id}.json`)));
   S.texts = parts.flatMap((docs, i) => docs.map((d) => ({ ...d, subject: subjects[i].name, subjectId: subjects[i].id })));
-  S.lib = new Library(S.texts);
+  S.rebuildLibrary = () => { S.lib = new Library(S.texts); };
+  S.rebuildLibrary();
   S.graphs = await Promise.all(index.map((id) => getJSON(`data/graphs/${id}.json`)));
   S.server = await detectBox();
+  // Учебники, которые учитель загрузил через «Загрузка материалов», — в той же библиотеке.
+  const extra = await importedDocs(S);
+  if (extra.length) {
+    S.texts.push(...extra.filter((d) => subjects.some((s) => s.id === d.subjectId)).map((d) => ({ ...d, subject: subjects.find((s) => s.id === d.subjectId).name })));
+    S.rebuildLibrary();
+  }
   if (S.server) {
     try { S.graphs.push(...(await getJSON('api/graphs'))); } catch { /* нет своих схем */ }
     try { S.labs.push(...(await getJSON('api/sims'))); } catch { /* учитель ничего не добавлял */ }
@@ -171,7 +187,7 @@ function renderStatus() {
   const modeDetails = S.server ? 'Сайт открыт с Коробки: Сова, схемы и кабинет учителя работают через школьный сервер.'
     : 'Демо-режим: коробки рядом нет, работает встроенный движок в браузере — библиотека, схемы, подсказки Совы.';
   el.className = `status ${S.server ? 'box' : 'demo'} ${on ? 'on' : ''}`;
-  el.querySelector('.status-text').innerHTML = `<span class="st-long">${esc(mode)} · ${esc(engine)}</span><span class="st-short">${S.server ? 'Коробка' : 'Демо'}</span>`;
+  el.querySelector('.status-text').innerHTML = `<span class="st-long">${esc(tr(mode))} · ${esc(tr(engine))}</span><span class="st-short">${S.server ? 'Коробка' : 'Демо'}</span>`;
   el.title = `${mode}. ${details.replace(/<[^>]+>/g, '')} ${netDetails}`;
   const pop = document.getElementById('status-pop');
   if (pop) pop.innerHTML = `<p><strong>${S.server ? '🟢' : '🟡'} ${mode}</strong> (${esc(S.server ? 'локальный ИИ' : 'встроенный движок')})</p><p>${modeDetails}</p><p>${details}</p><p class="muted small">${netDetails}</p>${S.server ? '' : '<p><a href="#/ai">Подключить ИИ на этом компьютере</a></p>'}`;
@@ -201,22 +217,34 @@ function graphCards(target) {
     </a>`).join('')}</div>`;
 }
 
+const subjName = (s) => (getLang() === 'ru' ? s.name : T(`subj.${s.id}`));
+
 function viewHome() {
+  const topics = S.texts.length;
   app.innerHTML = `
-  <section class="hero">
-    <h1>Библиотека, наставник и тренажёр мышления для школ Казахстана — без интернета</h1>
-    <p>Открой один раз — и всё работает без интернета: ${S.texts.length} тем, схемы и наставник сохраняются прямо на устройстве. Сова помогает дойти до ответа самому и показывает, откуда взята информация. Если в библиотеке ответа нет, Сова спросит нейросеть.</p>
+  <section class="hero hero-art">
+    <div class="hero-text">
+      <h1>${T('hero.title')}</h1>
+      <p>${T('hero.text', { topics, labs: S.labs.length })}</p>
+      <div class="row hero-cta">
+        <button type="button" class="btn qs-big" data-quickstart>${icon('rocket', 20)} ${T('qs.btn')}</button>
+        <a class="btn ghost" href="#/sova">${icon('sova', 20)} ${T('hero.ask')}</a>
+      </div>
+    </div>
+    <div class="hero-owl">${owl('hint', 150, T('owl.alt'))}</div>
   </section>
-  <div class="cards subjects">${S.subjects.map((s) => `<a class="card" href="#/library/${s.id}"><span class="icon">${s.icon}</span><strong>${esc(s.name)}</strong><span class="muted">${S.texts.filter((t) => t.subjectId === s.id).length} тем</span></a>`).join('')}</div>
+  <div class="cards subjects">${S.subjects.map((s) => `<a class="card subj-card" href="#/library/${s.id}">${subjectCover(s.id, 44)}<strong>${esc(subjName(s))}</strong><span class="muted">${T('home.topics', { n: S.texts.filter((d) => d.subjectId === s.id).length })}</span></a>`).join('')}</div>
+  ${getLang() === 'ru' ? '' : `<p class="note">${T('home.libNote')}</p>`}
   <div class="cards big">
-    <a class="card" href="#/sova"><span class="icon">🦉</span><strong>Спросить Сову</strong><span class="muted">Наставник ответит по книгам из библиотеки: сначала подсказкой, потом полным ответом</span></a>
-    <a class="card" href="#/explore"><span class="icon">🔀</span><strong>Что будет, если…</strong><span class="muted">Измени одно условие в параграфе и проследи цепочку последствий</span></a>
-    <a class="card" href="#/build"><span class="icon">🧩</span><strong>Собери сам</strong><span class="muted">Разбери параграф по фразам и собери схему причин и следствий</span></a>
-    <a class="card" href="#/sandbox"><span class="icon">🧠</span><strong>Песочница</strong><span class="muted">Своя карта мыслей: любые причины и следствия, заметки, советы Совы — и отправка работы учителю</span></a>
-    <a class="card" href="#/labs"><span class="icon">🧪</span><strong>Опыты</strong><span class="muted">${S.labs.length} интерактивных лабораторий PhET по физике и математике: меняй условия и смотри, что выйдет</span></a>
-    <a class="card" href="#/library"><span class="icon">📚</span><strong>Библиотека</strong><span class="muted">${S.texts.length} тем: история Казахстана, физика, алгебра, геометрия, биология, химия, география</span></a>
-    <a class="card" href="#/connect"><span class="icon">📱</span><strong>Как подключить Коробку</strong><span class="muted">4 простых шага и QR-код для телефонов класса</span></a>
+    <a class="card feat" href="#/sova"><span class="feat-ico">${icon('sova', 28)}</span><strong>Спросить Сову</strong><span class="muted">Наставник ответит по книгам из библиотеки: сначала подсказкой, потом полным ответом</span></a>
+    <a class="card feat" href="#/explore"><span class="feat-ico">${icon('explore', 28)}</span><strong>Что будет, если…</strong><span class="muted">Измени одно условие в параграфе и проследи цепочку последствий</span></a>
+    <a class="card feat" href="#/build"><span class="feat-ico">${icon('build', 28)}</span><strong>Собери сам</strong><span class="muted">Разбери параграф по фразам и собери схему причин и следствий</span></a>
+    <a class="card feat" href="#/sandbox"><span class="feat-ico">${icon('sandbox', 28)}</span><strong>Песочница</strong><span class="muted">Своя карта мыслей: любые причины и следствия, заметки, советы Совы — и отправка работы учителю</span></a>
+    <a class="card feat" href="#/labs"><span class="feat-ico">${icon('labs', 28)}</span><strong>Опыты</strong><span class="muted">${T('home.labs.d', { n: S.labs.length })}</span></a>
+    <a class="card feat" href="#/library"><span class="feat-ico">${icon('library', 28)}</span><strong>Библиотека</strong><span class="muted">${T('home.lib.d', { n: topics })}</span></a>
+    <a class="card feat" href="#/connect"><span class="feat-ico">${icon('connect', 28)}</span><strong>Как подключить Коробку</strong><span class="muted">4 простых шага и QR-код для телефонов класса</span></a>
   </div>
+  ${discoveriesHTML()}
   <h2>Схемы «Что будет, если…»</h2>
   ${graphCards('explore')}
   <p class="note">Сова может ошибаться — проверяй её по источнику. Твои вопросы не уходят в интернет: всё работает внутри школьной коробки.</p>`;
@@ -364,6 +392,7 @@ const browserAI = () => onlineLabel() || S.browserLLM;
  * на этом компьютере с пометкой. Отказ онлайн-модели по правилам безопасности не обходится.
  */
 async function browserAsk(messages, onDelta, maxTokens) {
+  messages = withLang(messages); // язык ответа: қазақша / русский / English
   const pid = onlineProvider();
   if (pid) {
     let started = false;
@@ -386,7 +415,7 @@ const MAX_TOKENS = { hint: 160, answer: 450, general: 450 };
 const ANSWER_CACHE = 'answer-cache';
 const ANSWER_TTL = 7 * 24 * 3600 * 1000;
 function cacheKey(model, messages, maxTokens) {
-  const s = JSON.stringify([model, maxTokens, messages]);
+  const s = JSON.stringify([model, maxTokens, getLang(), messages]);
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 ^ c, 2246822507); }
@@ -433,7 +462,7 @@ function liveBubble(boxId = 'messages') {
 
 /** Вопрос коробке с ответом по мере печати. Старый сервер или ответ без нейросети приходит обычным JSON. */
 async function chatServer(body, onDelta, url = 'api/chat', headers = {}) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ ...body, stream: true }) });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lang': getLang(), ...headers }, body: JSON.stringify({ lang: getLang(), ...body, stream: true }) });
   if (r.status === 403 && headers['X-Teacher-Token']) { logoutTeacher(); throw new Error('Вход учителя истёк — введите PIN ещё раз'); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Ошибка ${r.status}`);
   if (!r.headers.get('content-type')?.includes('ndjson') || !r.body) return r.json();
@@ -510,6 +539,7 @@ function sendChat(text) {
   const c = S.chat;
   if (!text.trim() || c.busy) return;
   c.messages.push({ role: 'user', text });
+  track('ask');
   if (c.mode === 'quiz') {
     if (c.quiz) {
       c.messages.push({ role: 'assistant', text: checkQuiz(c.quiz, text), sources: [c.quiz.source] });
@@ -825,6 +855,7 @@ function runSimulation() {
   const x = S.ex;
   x.result = simulate(g, x.changes);
   const checks = checkPredictions(x.result, x.predictions);
+  if (checks.length || x.textPrediction?.trim()) track('predict');
   if (checks.length) {
     // Обезличенно для «Аналитики класса»: какая схема и какие факторы не угадали.
     const wrong = checks.filter((c) => !c.correct).map((c) => nodeLabel(g, c.node));
@@ -930,6 +961,7 @@ function viewBuild(id) {
 
   if (b.step >= total) {
     const first = b.done.filter((d) => d.first).length;
+    track('build', g.id);
     app.innerHTML = `
     <a class="back" href="#/build">← Все схемы</a>
     <h1>Собери сам: ${esc(g.title)}</h1>
@@ -1017,9 +1049,29 @@ function buildCheck() {
 
 // ---------- опыты PhET ----------
 // Симуляции PhET (Университет Колорадо, CC BY 4.0) лежат в web/phet/ и открываются без интернета.
-const LAB_SUBJECTS = { physics: '⚡ Физика', algebra: '𝑥 Алгебра', geometry: '△ Геометрия', geography: '🌍 География', biology: '🌱 Биология', chemistry: '⚗ Химия', other: '📁 Добавлено учителем' };
+const LAB_SUBJECTS = new Proxy({ physics: 'Физика', algebra: 'Алгебра', geometry: 'Геометрия', geography: 'География', biology: 'Биология', chemistry: 'Химия', other: 'Добавлено учителем' }, {
+  get: (o, k) => (typeof k === 'string' && k in o ? (getLang() === 'ru' ? o[k] : T(`subj.${k}`)) : undefined),
+});
 /** Адрес лаборатории: свои симуляторы и файлы учителя лежат в sims/, опыты PhET — в phet/ (без статистики и внешних ссылок). */
-const labSrc = (l) => (l.src ? l.src : `phet/${l.id}.html${PHET_PARAMS}`);
+// Файлы PhET содержат русский и английский интерфейс: для ENG — английский, для РУС и ҚАЗ — русский (+ шпаргалка терминов).
+const labSrc = (l) => (l.src ? l.src : `phet/${l.id}.html${PHET_PARAMS}&locale=${getLang() === 'en' ? 'en' : 'ru'}`);
+/** Тексты опыта на текущем языке: название, цель, задание, контрольный вопрос. */
+function labText(l) {
+  const tr18 = S.labI18n?.[l.id] || {};
+  const cur = tr18[getLang()] || {};
+  return { title: cur.title || l.title, task: cur.task || l.task, goal: cur.goal || tr18.ru?.goal || '', question: cur.question || tr18.ru?.question || '', terms: tr18.terms || [] };
+}
+function labGlossaryHTML(l, x) {
+  if (!x.terms.length) return '';
+  const lang = getLang();
+  const order = lang === 'kk' ? [1, 2, 0] : lang === 'en' ? [0, 1, 2] : [2, 1, 0];
+  const head = { 0: 'English', 1: 'Қазақша', 2: 'Русский' };
+  const note = lang === 'en' || l.src ? T('lab.glossaryNoteEn') : T('lab.glossaryNote');
+  return `<details class="glossary" ${lang === 'kk' ? 'open' : ''}><summary>🔤 ${T('lab.glossary')}</summary>
+    <p class="muted small">${note}</p>
+    <table class="gl-table" data-no-i18n><thead><tr>${order.map((i) => `<th lang="${['en', 'kk', 'ru'][i]}">${head[i]}</th>`).join('')}</tr></thead>
+    <tbody>${x.terms.map((r) => `<tr>${order.map((i) => `<td lang="${['en', 'kk', 'ru'][i]}">${esc(r[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></details>`;
+}
 const labCredit = (l) => (l.own ? 'Симулятор сделан для «Знания в коробке», работает без интернета.' : l.subject === 'other' ? 'Файл добавлен учителем в папку web/sims/ на Коробке.' : PHET_CREDIT);
 const PHET_CREDIT = 'Симуляции <a href="https://phet.colorado.edu/ru/" target="_blank" rel="noopener">PhET Interactive Simulations</a>, Университет Колорадо в Боулдере, лицензия <a href="https://creativecommons.org/licenses/by/4.0/deed.ru" target="_blank" rel="noopener">CC BY 4.0</a>.';
 const PHET_CACHE = 'znanie-phet';
@@ -1028,22 +1080,27 @@ const PHET_CACHE = 'znanie-phet';
 const PHET_PARAMS = '?yotta=false&allowLinks=false';
 const labsFor = (docId) => (S.labs || []).filter((l) => l.topics.includes(docId));
 const labGrade = (l) => (l.topics.length ? Math.min(...l.topics.map((t) => S.texts.find((d) => d.id === t)?.grade || 11)) : null);
-const labTag = (l) => `${LAB_SUBJECTS[l.subject] || ''}${labGrade(l) ? ` · с ${labGrade(l)} класса` : ''}`;
+const labTag = (l) => `${LAB_SUBJECTS[l.subject] || ''}${labGrade(l) ? ` · ${getLang() === 'ru' ? `с ${labGrade(l)} класса` : `${T('grade.n', { n: labGrade(l) })}+`}` : ''}`;
 
 function viewLabs(id) {
   const lab = id && S.labs.find((l) => l.id === id);
   if (lab) {
     const topics = lab.topics.map((t) => S.texts.find((d) => d.id === t)).filter(Boolean);
+    const x = labText(lab);
+    track('lab', lab.id);
     app.innerHTML = `
     <a class="back" href="#/labs">← Все лаборатории</a>
-    <div class="ex-head"><h1>🧪 ${esc(lab.title)}</h1><span class="tag">${labTag(lab)}</span></div>
-    <div class="info lab-task"><strong>Попробуй:</strong> ${esc(lab.task)}</div>
-    <div class="lab-frame"><iframe id="lab-frame" src="${esc(labSrc(lab))}" title="Симуляция «${esc(lab.title)}»" allow="fullscreen" allowfullscreen loading="lazy"></iframe></div>
+    <div class="ex-head"><h1>${icon('labs', 26)} ${esc(x.title)}</h1><span class="tag">${labTag(lab)}</span></div>
+    ${x.goal ? `<p class="lab-goal"><strong>${T('lab.goal')}:</strong> ${esc(x.goal)}</p>` : ''}
+    <div class="info lab-task"><strong>Попробуй:</strong> ${esc(x.task)}</div>
+    ${labGlossaryHTML(lab, x)}
+    <div class="lab-frame"><iframe id="lab-frame" src="${esc(labSrc(lab))}" title="${esc(x.title)}" allow="fullscreen" allowfullscreen loading="lazy"></iframe></div>
     <div class="row">
       <button class="btn" data-action="lab-full">⛶ Во весь экран</button>
       <a class="btn ghost" href="${esc(labSrc(lab))}" target="_blank" rel="noopener">Открыть в отдельной вкладке</a>
       <button class="btn" data-action="ask-about" data-title="${esc(topics[0]?.title || lab.title)}">🦉 Обсудить с Совой</button>
     </div>
+    ${x.question ? `<div class="step lab-q"><strong>❓ ${T('lab.question')}:</strong> ${esc(x.question)}</div>` : ''}
     ${topics.length ? `<h2>Темы в библиотеке</h2>
     <div class="row">${topics.map((d) => `<a class="chip" href="#/library/${d.id}">${esc(d.title)} · ${d.grade} кл.</a>`).join('')}</div>` : ''}
     <p class="note">${labCredit(lab)}</p>`;
@@ -1060,9 +1117,10 @@ function viewLabs(id) {
   </div>
   <div class="cards">${list.map((l) => `
     <a class="card lab-card" href="#/labs/${esc(l.id)}">
-      <span class="tag">${labTag(l)}${l.own ? ' · ★ своя' : ''}</span>
-      <strong>${esc(l.title)}</strong>
-      <span class="muted">${esc(l.task)}</span>
+      ${subjectCover(l.subject, 34)}
+      <span class="tag">${labTag(l)}${l.own ? ' · ★' : ''}</span>
+      <strong>${esc(labText(l).title)}</strong>
+      <span class="muted">${esc(labText(l).goal || labText(l).task)}</span>
     </a>`).join('')}</div>
   ${S.server ? '' : `<section class="step lab-save">
     <h3>📥 Сохранить опыты на это устройство</h3>
@@ -1128,9 +1186,9 @@ function viewTeacher(tab) {
     return;
   }
   if (!t.summary) loadSummary();
-  const TABS = [['schemes', '🔀', 'Конструктор схем'], ['works', '📥', 'Работы учеников'], ['ai', '🤖', 'ИИ-помощник'], ['analytics', '📊', 'Аналитика класса'], ['settings', '⚙️', 'Настройки Коробки']];
+  const TABS = [['import', '📤', T('imp.tab')], ['schemes', '🔀', 'Конструктор схем'], ['works', '📥', 'Работы учеников'], ['ai', '🤖', 'ИИ-помощник'], ['analytics', '📊', 'Аналитика класса'], ['settings', '⚙️', 'Настройки Коробки']];
   if (!TABS.some(([id]) => id === t.tab)) t.tab = 'schemes';
-  const panels = { schemes: teacherSchemesTab, works: teacherWorksTab, ai: teacherAISection, analytics: teacherAnalyticsTab, settings: teacherSettingsTab };
+  const panels = { import: importerTab, schemes: teacherSchemesTab, works: teacherWorksTab, ai: teacherAISection, analytics: teacherAnalyticsTab, settings: teacherSettingsTab };
   app.innerHTML = `
   <div class="ex-head"><h1>Кабинет учителя</h1><div class="row"><span class="badge on">✓ Режим учителя</span><button class="btn ghost" data-action="t-logout">Выйти</button></div></div>
   <nav class="tabs" role="tablist" aria-label="Разделы кабинета">
@@ -1304,6 +1362,7 @@ function viewConnect() {
   <h2>QR-код для телефонов</h2>
   ${qrBlock}
   <p class="muted small">Если Windows спросит, разрешить ли Python доступ к сети, — нажми «Разрешить» (для частных сетей).</p>
+  ${netSectionHTML(pick)}
 
   <h2>Как это устроено внутри (простыми словами)</h2>
   <figure class="inside">
@@ -1330,6 +1389,29 @@ function viewConnect() {
   <h2>Что нужно для запуска</h2>
   <ul class="checklist">${need.map(([id, text]) => `<li><label><input type="checkbox" data-action-change="check" data-id="${id}" ${checks[id] ? 'checked' : ''}><span>${esc(text)}</span></label></li>`).join('')}</ul>
   <p class="muted small">Подробная инструкция — в файле README.md в папке проекта. Нейросеть включается отдельно: <a href="#/ai">как включить нейросеть</a>.</p>`;
+}
+
+/** QR-код входа в сеть Коробки (стандарт WIFI:… понимают камеры Android и iPhone) и две схемы подключения. */
+const qrEscape = (s) => String(s).replace(/([\;,:"])/g, '\$1');
+function netSectionHTML(siteUrl) {
+  const net = S.net ||= { ssid: store.get('net-ssid', ''), pass: '' };
+  const joinQR = net.ssid ? qrSVG(`WIFI:T:${net.pass ? 'WPA' : 'nopass'};S:${qrEscape(net.ssid)};P:${qrEscape(net.pass)};;`, { size: 180, label: T('net.join') }) : '';
+  return `<h2>${T('net.title')}</h2>
+  <div class="net-ways">
+    <div class="net-way"><div class="net-flow">${icon('laptop')} → ${icon('hotspot')} → ${icon('qr')}</div><strong>${T('net.win')}</strong><span class="muted">${T('net.win.d')}</span></div>
+    <div class="net-way"><div class="net-flow">${icon('labs')} → ${icon('hotspot')} → ${icon('connect')}</div><strong>${T('net.pi')}</strong><span class="muted">${T('net.pi.d')}</span></div>
+  </div>
+  <div class="step net-qr">
+    <div class="qr-box">${joinQR || `<div class="muted small">${icon('qr', 64)}</div>`}</div>
+    <form data-form="net" autocomplete="off">
+      <strong>${T('net.join')}</strong>
+      <span class="muted small">${T('net.join.d')}</span>
+      <label>${T('net.ssid')}<input name="ssid" value="${esc(net.ssid)}" maxlength="32" required></label>
+      <label>${T('net.pass')}<input name="pass" type="password" value="${esc(net.pass)}" maxlength="63"></label>
+      <button class="btn primary">${T('net.make')}</button>
+      ${siteUrl ? `<span class="muted small">${T('net.site')}: <b>${esc(siteUrl)}</b></span>` : ''}
+    </form>
+  </div>`;
 }
 
 async function extractGraph(text) {
@@ -1708,6 +1790,7 @@ app.addEventListener('change', (ev) => {
 app.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const form = ev.target;
+  if (form.dataset.form === 'net') { S.net = { ssid: form.ssid.value.trim(), pass: form.pass.value }; store.set('net-ssid', S.net.ssid); viewConnect(); return; }
   if (form.dataset.form === 'scenario') interpretScenario(form.q.value);
   if (form.dataset.form === 'debrief-q') { const v = form.q.value; form.q.value = ''; askDebrief(exGraph(), S.ex, v, drawResultArea); }
   if (form.dataset.form === 'idea') addIdea(form);
@@ -1736,6 +1819,26 @@ for (const id of ['theme-slot', 'theme-slot-drawer']) {
   });
 }
 applyTheme(currentTheme());
+
+// ---------- язык интерфейса: ҚАЗ | РУС | ЕNG ----------
+for (const id of ['lang-slot', 'lang-slot-drawer']) {
+  const slot = document.getElementById(id);
+  if (!slot) continue;
+  slot.innerHTML = langSwitchHTML();
+  slot.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-lang]');
+    if (b) setLang(b.dataset.lang);
+  });
+}
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-quickstart]')) openQuickStart();
+});
+onLangChange(() => {
+  syncLangButtons();
+  refreshQuickStart();
+  renderStatus();
+  route(); // экран перерисовывается на новом языке
+});
 
 // ---------- меню для планшетов и телефонов, подробности статуса ----------
 function openDrawer() {
@@ -1788,5 +1891,6 @@ window.addEventListener('online', renderOffline);
 window.addEventListener('offline', renderOffline);
 
 initSimulationUI({ S, esc, renderMarkdown, liveBubble, chatServer, browserAI, cachedBrowserAsk });
+initImporter({ S, esc, getJSON, teacherPost, route, viewTeacher });
 initSandbox({ S, app, esc, store, renderMarkdown, renderGraph, postJSON, teacherPost, viewTeacher, logoutTeacher });
 boot().catch((e) => { app.innerHTML = `<div class="info bad">Не удалось загрузить приложение: ${esc(e.message)}. Откройте его через сервер (<code>python server/server.py</code>), а не как файл.</div>`; });

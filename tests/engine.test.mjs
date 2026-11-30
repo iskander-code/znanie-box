@@ -317,3 +317,26 @@ test('офлайн-кэш: 95 МБ опытов PhET не скачиваются
   assert.ok(!files.includes('phet/'), 'в списке предзагрузки нет файлов phet/');
   assert.match(sw, /url\.pathname\.includes\('\/phet\/'\)/, 'для phet/ — отдельная обработка: сохраняется при первом открытии');
 });
+
+test('трёхъязычие: указание языка для нейросети в браузере и словари без пропусков', async () => {
+  const { withLang, LANGS } = await import('../web/js/i18n.js');
+  assert.deepEqual(LANGS.map((l) => l.short), ['ҚАЗ', 'РУС', 'ENG']);
+  const msgs = [{ role: 'system', content: 'Отвечай по-русски.' }, { role: 'user', content: 'Что такое ток?' }];
+  assert.equal(withLang(msgs, 'ru'), msgs);
+  const kk = withLang(msgs, 'kk');
+  assert.match(kk[0].content, /қазақ тілінде/);
+  assert.match(kk.at(-1).content, /Жауапты тек қазақ тілінде жаз/);
+  assert.equal(withLang(kk, 'kk'), kk, 'повторно не добавляется');
+  assert.equal(msgs[0].content, 'Отвечай по-русски.');
+  const [ru, kkL, en] = ['ru', 'kk', 'en'].map((l) => load(`../web/data/locales/${l}.json`));
+  for (const d of [kkL, en]) assert.deepEqual(Object.keys(d.keys).sort(), Object.keys(ru.keys).sort());
+  // Ключи, которые использует код, есть в словаре.
+  const code = ['app.js', 'importer.js', 'quickstart.js', 'discoveries.js'].map((f) => readFileSync(new URL(`../web/js/${f}`, import.meta.url), 'utf8')).join('\n');
+  const used = [...code.matchAll(/\bT\('([a-z][\w.]+)'/g), ...code.matchAll(/\bt\('([a-z][\w.]+)'/g)].map((m) => m[1]);
+  for (const k of new Set(used)) assert.ok(k in ru.keys, `нет ключа ${k} в ru.json`);
+});
+
+test('графика лёгкая: иллюстрации и маскот Совы весят меньше 25 КБ', () => {
+  const size = readFileSync(new URL('../web/js/illustrations.js', import.meta.url)).length;
+  assert.ok(size < 25 * 1024, `illustrations.js: ${size} байт`);
+});

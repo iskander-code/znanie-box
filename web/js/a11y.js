@@ -46,8 +46,12 @@ function stop() {
   speakingBtn = null;
 }
 
+// Голос на языке интерфейса (kk / ru / en); казахского голоса в системе может не быть — тогда русский.
 function russianVoice() {
-  const voices = speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('ru'));
+  const lang = document.documentElement.lang || 'ru';
+  const all = speechSynthesis.getVoices();
+  const voices = all.filter((v) => v.lang?.toLowerCase().startsWith(lang));
+  if (!voices.length && lang !== 'ru') return all.find((v) => v.lang?.toLowerCase().startsWith('ru')) || null;
   // Сначала голоса, встроенные в систему: они работают без интернета.
   return voices.find((v) => v.localService) || voices[0] || null;
 }
@@ -55,8 +59,8 @@ function russianVoice() {
 function speakBrowser(text, done) {
   if (!('speechSynthesis' in window)) throw new Error('Этот браузер не умеет озвучивать текст');
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ru-RU';
   const v = russianVoice();
+  u.lang = v?.lang || 'ru-RU';
   if (v) u.voice = v;
   u.rate = 0.95;
   u.onend = done;

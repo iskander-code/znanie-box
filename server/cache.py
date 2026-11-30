@@ -15,6 +15,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import i18n
+
 TTL = 7 * 24 * 3600  # ответ хранится неделю: учебник за неделю не меняется
 MAX_ROWS = 5000
 
@@ -39,7 +41,7 @@ class AnswerCache:
 
     @staticmethod
     def key(model: str | None, messages: list[dict], max_tokens: int | None) -> str:
-        raw = json.dumps([model, max_tokens, messages], ensure_ascii=False, sort_keys=True)
+        raw = json.dumps([model, max_tokens, i18n.get(), messages], ensure_ascii=False, sort_keys=True)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def get(self, key: str) -> str | None:

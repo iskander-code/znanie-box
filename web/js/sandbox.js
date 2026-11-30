@@ -2,6 +2,7 @@
 // перенос мыслей из чата с Совой («+ В карту мыслей»), отправка работы учителю
 // и вкладка учителя «Работы учеников».
 import { askContext } from './simulation-ui.js';
+import { track } from './discoveries.js';
 import { SANDBOX_HELP_PROMPT, WORK_REVIEW_PROMPT } from './llm-browser.js';
 
 let ctx = null;
@@ -20,7 +21,7 @@ const emptyMap = () => ({ title: '', nodes: [], edges: [], notes: '' });
 const sb = () => (ctx.S.sb ||= { selected: null, talk: [], busy: false, sent: null, sendOpen: false });
 
 export const loadMap = () => ({ ...emptyMap(), ...ctx.store.get(KEY, {}) });
-export const saveMap = (m) => ctx.store.set(KEY, m);
+export const saveMap = (m) => { ctx.store.set(KEY, m); if (m.nodes?.length >= 3 && m.edges?.length >= 2) track('build', 'sandbox'); };
 const label = (m, id) => m.nodes.find((n) => n.id === id)?.label || id;
 
 /** Карта ученика в виде схемы для отрисовки: подпись стрелки — слово ученика. */

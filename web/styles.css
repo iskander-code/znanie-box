@@ -560,3 +560,180 @@ body.ex-fs { overflow: hidden; }
 #work-ai:empty { display: none; }
 @media (min-width: 761px) { .tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .sandbox { grid-template-columns: 1fr; } .sb-send-form { grid-template-columns: 1fr; } }
+
+/* ======================================================================
+   Иллюстрации, трёхъязычие, быстрый старт, «Тетрадь открытий», загрузка материалов.
+   Вся графика — inline-SVG; анимации только transform/opacity (дёшево для слабых устройств).
+   ====================================================================== */
+:root, [data-theme="light"] {
+  --owl-body: #8B5E3C; --owl-wing: #6F4A2E; --owl-belly: #F3DEC2; --owl-face: #FBEBD5; --owl-ink: #2B1B10; --owl-beak: #F59E0B; --owl-spark: #FACC15;
+  --subj-history: #B45309; --subj-physics: #2563EB; --subj-algebra: #7C3AED; --subj-geometry: #0E7490; --subj-biology: #15803D; --subj-chemistry: #C026D3; --subj-geography: #0F766E; --subj-other: #475569;
+  --qs: #F97316; --qs-ink: #fff; --shadow: 0 1px 2px rgba(15,23,42,.06), 0 4px 14px rgba(15,23,42,.06); --shadow-hi: 0 6px 22px rgba(15,23,42,.14);
+}
+[data-theme="dark"] {
+  --owl-body: #C08A5B; --owl-wing: #A06F45; --owl-belly: #F1D9B8; --owl-face: #FBEBD5; --owl-ink: #1E130B; --owl-beak: #FBBF24; --owl-spark: #FDE047;
+  --subj-history: #F59E0B; --subj-physics: #60A5FA; --subj-algebra: #A78BFA; --subj-geometry: #22D3EE; --subj-biology: #4ADE80; --subj-chemistry: #E879F9; --subj-geography: #2DD4BF; --subj-other: #94A3B8;
+  --qs: #FB923C; --qs-ink: #1E1206; --shadow: 0 1px 2px rgba(0,0,0,.3); --shadow-hi: 0 8px 24px rgba(0,0,0,.45);
+}
+/* Okabe-Ito: различимо при дальтонизме, контраст значков ≥ 4.5:1 на белом */
+[data-theme="a11y"] {
+  --owl-body: #7A4A1F; --owl-wing: #000000; --owl-belly: #FFFFFF; --owl-face: #FFFFFF; --owl-ink: #000000; --owl-beak: #E69F00; --owl-spark: #E69F00;
+  --subj-history: #8A5A00; --subj-physics: #0072B2; --subj-algebra: #6A3D9A; --subj-geometry: #005A80; --subj-biology: #006B4F; --subj-chemistry: #9E3D78; --subj-geography: #00577A; --subj-other: #000000;
+  --qs: #004B87; --qs-ink: #fff; --shadow: none; --shadow-hi: none;
+}
+
+/* ---------- переключатель языка ---------- */
+.lang-switch { display: inline-flex; border: var(--border) solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
+.lang-switch button { font: inherit; font-size: .78rem; font-weight: 700; letter-spacing: .02em; min-height: 36px; min-width: 42px; padding: 0 8px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; transition: background-color .15s, color .15s; }
+.lang-switch button + button { border-left: var(--border) solid var(--line); }
+.lang-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.lang-switch button:hover:not([aria-pressed="true"]) { color: var(--ink); background: var(--accent-soft); }
+.drawer-theme .lang-switch button { min-height: var(--tap); flex: 1; font-size: .9rem; }
+.drawer-theme .lang-switch { width: 100%; }
+
+/* ---------- «Быстрый старт» ---------- */
+.qs-btn { --qs-bg: var(--qs); display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 38px; padding: 0 14px 0 10px; border: 0; border-radius: 999px; background: var(--qs); color: var(--qs-ink); font: inherit; font-weight: 700; font-size: .9rem; cursor: pointer; box-shadow: 0 2px 10px color-mix(in srgb, var(--qs) 40%, transparent); transition: transform .2s ease, box-shadow .2s ease; white-space: nowrap; }
+.qs-btn svg { --qs-bg: var(--qs); }
+.qs-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 16px color-mix(in srgb, var(--qs) 55%, transparent); }
+.qs-btn:active { transform: translateY(0) scale(.98); }
+.brand + .qs-btn { margin-right: auto; }
+.btn.qs-big, .btn.qs-go { background: var(--qs); color: var(--qs-ink); border-color: var(--qs); font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.btn.qs-big { font-size: 1.05rem; padding: 12px 22px; border-radius: 999px; box-shadow: 0 4px 16px color-mix(in srgb, var(--qs) 40%, transparent); }
+@media (max-width: 1560px) and (min-width: 1025px) { .lang-switch button { min-width: 36px; padding: 0 6px; } }
+@media (max-width: 1320px) and (min-width: 1025px) { .qs-btn span { display: none; } .qs-btn { padding: 0 10px; } }
+@media (max-width: 1024px) { .lang-slot { display: inline-flex; } }
+@media (max-width: 640px) {
+  .lang-slot { display: none; }
+  .qs-btn { min-height: 36px; padding: 0 10px; font-size: .82rem; }
+  .brand-text { display: none; }
+}
+@media (max-width: 340px) { .qs-btn span { display: none; } }
+@media (max-width: 640px) { .cards.subjects { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .subj-card { padding: 12px; } }
+
+/* ---------- главная: герой с Совой ---------- */
+.hero-art { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 24px; background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--qs) 10%, var(--surface))); border: var(--border) solid var(--line); border-radius: calc(var(--radius) * 1.5); padding: 28px 32px; overflow: hidden; }
+.hero-art h1 { margin-top: 0; }
+.hero-cta { margin-top: 14px; gap: 10px; }
+.hero-owl { display: flex; justify-content: center; }
+.owl { display: block; overflow: visible; }
+.owl .owl-prop { transform-origin: 100px 22px; animation: owl-pop 2.8s ease-in-out infinite; }
+.owl-joy .owl-wave { transform-origin: 28px 64px; animation: owl-wave .9s ease-in-out infinite alternate; }
+.owl-joy .owl-wave.r { transform-origin: 92px 64px; animation-direction: alternate-reverse; }
+.owl-hint .owl-wave { transform-origin: 92px 64px; animation: owl-wave 1.6s ease-in-out infinite alternate; }
+.owl-lab .bubble { animation: owl-bubble 1.8s ease-in infinite; }
+.hero-owl .owl { animation: owl-float 4s ease-in-out infinite; }
+@keyframes owl-float { 50% { transform: translateY(-6px); } }
+@keyframes owl-pop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes owl-wave { to { transform: rotate(-10deg); } }
+@keyframes owl-bubble { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
+@media (max-width: 720px) { .hero-art { grid-template-columns: 1fr; padding: 20px; } .hero-owl { order: -1; } .hero-owl .owl { width: 96px; height: 96px; } }
+
+/* ---------- карточки: обложки предметов и микро-взаимодействия ---------- */
+.card { transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; box-shadow: var(--shadow); }
+a.card:hover, a.card:focus-visible { transform: translateY(-3px); box-shadow: var(--shadow-hi); border-color: var(--accent); }
+a.card:active { transform: translateY(-1px) scale(.99); }
+.cover { display: inline-grid; place-items: center; border-radius: 14px; padding: 6px; color: #fff; background: var(--subj-other); flex: none; width: max-content; }
+.cover svg { display: block; }
+.cover.subj-history { background: var(--subj-history); } .cover.subj-physics { background: var(--subj-physics); } .cover.subj-algebra { background: var(--subj-algebra); }
+.cover.subj-geometry { background: var(--subj-geometry); } .cover.subj-biology { background: var(--subj-biology); } .cover.subj-chemistry { background: var(--subj-chemistry); }
+.cover.subj-geography { background: var(--subj-geography); }
+[data-theme="dark"] .cover { color: #0F172A; }
+.subj-card { display: grid; gap: 6px; justify-items: start; }
+.subj-card:hover .cover { transform: rotate(-4deg) scale(1.05); }
+.cover { transition: transform .2s ease; }
+.feat-ico { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); transition: transform .2s ease; }
+a.card:hover .feat-ico { transform: scale(1.08); }
+.lab-card { display: grid; gap: 6px; align-content: start; }
+.ico { display: inline-block; vertical-align: -0.2em; flex: none; }
+
+/* ---------- «Тетрадь открытий» ---------- */
+.discoveries { margin: 28px 0 8px; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.badge-card { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 14px 12px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.badge-card.on { border-color: var(--accent); }
+.badge-ico .badge-bg { fill: var(--muted); opacity: .35; }
+.badge-ico:not(.off) .badge-bg.b-explorer { fill: var(--subj-physics); opacity: 1; }
+.badge-ico:not(.off) .badge-bg.b-predictor { fill: var(--qs); opacity: 1; }
+.badge-ico:not(.off) .badge-bg.b-critic { fill: var(--subj-algebra); opacity: 1; }
+.badge-ico:not(.off) .badge-bg.b-builder { fill: var(--subj-biology); opacity: 1; }
+.badge-card.on .badge-ico { animation: badge-in .5s ease-out; }
+@keyframes badge-in { from { transform: scale(.6) rotate(-20deg); opacity: 0; } }
+.meter { display: block; width: 100%; height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 4px; }
+.meter i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .4s ease; }
+.meter.big { height: 10px; margin-top: 8px; }
+.badge-toast { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 18px 10px 10px; border-radius: 999px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow-hi); z-index: 60; animation: toast-in .3s ease-out; font-weight: 600; transition: opacity .4s, transform .4s; }
+.badge-toast.out { opacity: 0; transform: translateX(-50%) translateY(10px); }
+@keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(16px); } }
+
+/* ---------- окно «Быстрый старт» ---------- */
+.qs-modal { position: fixed; inset: 0; z-index: 70; background: rgba(15,23,42,.55); display: grid; place-items: center; padding: 16px; animation: fade-in .2s ease-out; }
+.qs-modal[hidden] { display: none; }
+body.modal-open { overflow: hidden; }
+@keyframes fade-in { from { opacity: 0; } }
+.qs-card { position: relative; width: min(860px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); color: var(--ink); border-radius: calc(var(--radius) * 1.5); padding: 22px 24px; box-shadow: 0 20px 60px rgba(0,0,0,.35); animation: card-up .25s ease-out; }
+@keyframes card-up { from { transform: translateY(16px); opacity: 0; } }
+.qs-card h2 { margin: 0 40px 4px 0; display: flex; align-items: center; gap: 8px; color: var(--qs); }
+[data-theme="a11y"] .qs-card h2 { color: var(--ink); }
+.qs-x { position: absolute; right: 12px; top: 12px; width: var(--tap); height: var(--tap); border-radius: 50%; border: var(--border) solid var(--line); background: var(--surface); color: var(--ink); font-size: 1.1rem; cursor: pointer; }
+.qs-roles { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.qs-roles button { font: inherit; font-weight: 600; min-height: var(--tap); padding: 0 16px; border-radius: 999px; border: var(--border) solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; transition: background-color .15s, transform .15s; }
+.qs-roles button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.qs-roles button:hover { transform: translateY(-1px); }
+.qs-body { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
+.qs-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.qs-step { display: grid; gap: 4px; align-content: start; padding: 14px; border-radius: var(--radius); border: var(--border) solid var(--line); background: var(--bg); animation: card-up .35s ease-out both; animation-delay: calc(var(--i) * 70ms); }
+.qs-ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.qs-n { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--qs); }
+[data-theme="a11y"] .qs-n { color: var(--ink); }
+.qs-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+@media (max-width: 760px) { .qs-body { grid-template-columns: 1fr; } .qs-owl { display: none; } .qs-steps { grid-template-columns: 1fr; } .qs-card { padding: 18px 16px; } }
+
+/* ---------- опыты: цель, шпаргалка терминов ---------- */
+.lab-goal { margin: 4px 0 10px; }
+.lab-q { margin-top: 12px; }
+.glossary { border: var(--border) solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 10px 0; background: var(--surface); }
+.glossary summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.gl-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.gl-table th, .gl-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.gl-table th { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+.gl-table td:first-child { font-weight: 600; }
+
+/* ---------- загрузка материалов ---------- */
+.importer h2 { display: flex; align-items: center; gap: 8px; }
+.dropzone { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 28px 16px; border: 2px dashed var(--line); border-radius: calc(var(--radius) * 1.5); background: var(--bg); transition: border-color .2s, background-color .2s, transform .2s; cursor: pointer; }
+.dropzone.over { border-color: var(--accent); background: var(--accent-soft); transform: scale(1.01); }
+.dz-ico { color: var(--accent); }
+.dz-buttons { justify-content: center; margin-top: 6px; }
+.dz-buttons label.btn { cursor: pointer; }
+.usb-btn { display: inline-flex; align-items: center; gap: 6px; }
+.usb-list ul { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
+.usb-list label { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.imp-jobs { display: grid; gap: 12px; margin-top: 14px; }
+.imp-card { border: var(--border) solid var(--line); border-radius: var(--radius); padding: 14px 16px; background: var(--surface); box-shadow: var(--shadow); animation: card-up .25s ease-out; }
+.imp-card.ready { border-left: 4px solid var(--accent); }
+.imp-card.ok { border-left: 4px solid var(--pos); }
+.imp-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-bottom: 6px; word-break: break-word; }
+.imp-status { margin: 4px 0; }
+.imp-sort { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 8px 0; }
+.imp-sort label { display: grid; gap: 2px; font-size: .85rem; color: var(--muted); }
+.imp-sort select { min-height: var(--tap); }
+.imp-sort .arrow { font-size: 1.3rem; color: var(--muted); padding-bottom: 8px; }
+.imp-count { font-weight: 600; padding-bottom: 10px; }
+.imp-title { display: grid; gap: 2px; font-size: .85rem; color: var(--muted); max-width: 480px; margin-bottom: 8px; }
+.imp-topics ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 8px; max-height: 340px; overflow-y: auto; }
+.imp-topics li label { display: flex; gap: 8px; align-items: baseline; }
+.imp-topics .terms { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip.small { font-size: .78rem; padding: 2px 8px; min-height: 0; }
+.spin { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 1s linear infinite; vertical-align: -2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+span.bad { color: var(--neg); }
+
+/* ---------- «Как подключить»: схемы и QR сети ---------- */
+.net-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 12px 0; }
+.net-way { display: grid; gap: 6px; align-content: start; padding: 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.net-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
+.net-flow .ico { color: var(--accent); }
+.net-qr { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; }
+.net-qr .qr-box svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
+.net-qr form { display: grid; gap: 8px; max-width: 360px; }
+@media (max-width: 640px) { .net-qr { grid-template-columns: 1fr; } }

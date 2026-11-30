@@ -10,3 +10,7 @@ data/keys.json
 data/keys.tmp
 data/cache.sqlite
 data/works.sqlite
+data/imported.json
+data/imported.tmp
+data/uploads/
+wheels/*.whl

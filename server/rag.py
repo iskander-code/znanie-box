@@ -6,6 +6,7 @@ web/js/tutor-local.js, чтобы сайт и сервер находили од
 from __future__ import annotations
 
 import json
+import threading
 import math
 import re
 import sqlite3
@@ -53,36 +54,52 @@ def load_docs(library_dir: Path) -> list[dict]:
 
 
 class Library:
-    def __init__(self, library_dir: Path):
-        self.docs = load_docs(library_dir)
+    def __init__(self, library_dir: Path, extra: list[dict] | None = None):
+        self.docs = []
+        self.by_id = {}
+        self.df: dict[str, int] = {}
+        self.n = 0
+        self.lock = threading.Lock()
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
         self.db.execute("CREATE VIRTUAL TABLE chunks USING fts5(stems, text UNINDEXED, doc UNINDEXED)")
+        self.add_docs(load_docs(library_dir) + list(extra or []))
+
+    def add_docs(self, docs: list[dict]):
+        """Добавляет темы в поиск (так попадают учебники, загруженные учителем)."""
         rows = []
-        for d in self.docs:
+        for d in docs:
+            if d["id"] in self.by_id:
+                continue
             sents = split_sentences(d["text"])
             for i in range(0, len(sents), 2):
                 text = " ".join(sents[i : i + 2])
                 rows.append((" ".join(tokens(text + " " + d["title"])), text, d["id"]))
-        self.db.executemany("INSERT INTO chunks VALUES (?, ?, ?)", rows)
-        self.by_id = {d["id"]: d for d in self.docs}
-        # Вес слова (IDF): редкие слова важнее. Слова, которого нет в библиотеке, — сильный знак, что тема не покрыта.
-        n = len(rows)
-        df: dict[str, int] = {}
-        for stems, _, _ in rows:
-            for t in set(stems.split()):
-                df[t] = df.get(t, 0) + 1
-        self.idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5)) for t, c in df.items()}
-        self.unknown_idf = 1.5 * math.log(1 + (n + 0.5) / 0.5)
+        with self.lock:
+            self.db.executemany("INSERT INTO chunks VALUES (?, ?, ?)", rows)
+            self.db.commit()
+            for d in docs:
+                if d["id"] not in self.by_id:
+                    self.docs.append(d)
+                    self.by_id[d["id"]] = d
+            # Вес слова (IDF): редкие слова важнее. Слова, которого нет в библиотеке, — сильный знак, что тема не покрыта.
+            for stems, _, _ in rows:
+                for t in set(stems.split()):
+                    self.df[t] = self.df.get(t, 0) + 1
+            self.n += len(rows)
+            n = self.n
+            self.idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5)) for t, c in self.df.items()}
+            self.unknown_idf = 1.5 * math.log(1 + (n + 0.5) / 0.5)
 
     def search(self, query: str, k: int = 4) -> list[dict]:
         q = list(dict.fromkeys(tokens(query)))
         if not q:
             return []
         match = " OR ".join(f'"{t}"' for t in q)
-        rows = self.db.execute(
-            "SELECT stems, text, doc, bm25(chunks) AS s FROM chunks WHERE chunks MATCH ? ORDER BY s LIMIT ?",
-            (match, k),
-        ).fetchall()
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT stems, text, doc, bm25(chunks) AS s FROM chunks WHERE chunks MATCH ? ORDER BY s LIMIT ?",
+                (match, k),
+            ).fetchall()
         weight = {t: self.idf.get(t, self.unknown_idf) for t in q}
         total = sum(weight.values())
         out = []

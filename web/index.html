@@ -19,6 +19,7 @@
 <body>
   <header class="top">
     <a class="brand" href="#/" aria-label="Знание в коробке — на главную"><span class="logo" aria-hidden="true">▣</span><span class="brand-text">Знание в коробке</span></a>
+    <button type="button" class="qs-btn" data-quickstart aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path d="M12 2c3.5 1.6 6 5.3 6 9.5 0 1.3-.2 2.5-.6 3.6L15 18H9l-2.4-2.9A10.4 10.4 0 0 1 6 11.5C6 7.3 8.5 3.6 12 2z" fill="currentColor"/><circle cx="12" cy="10" r="2" fill="var(--qs-bg,#fff)"/><path d="M9 19l-2 3h3l2-2 2 2h3l-2-3" fill="currentColor" opacity=".7"/></svg><span data-i18n="qs.btn">Быстрый старт</span></button>
     <nav class="nav" aria-label="Разделы">
       <a href="#/sova" data-view="sova">Сова</a>
       <a href="#/explore" data-view="explore">Что будет, если…</a>
@@ -29,6 +30,7 @@
       <a href="#/connect" data-view="connect">Как подключить</a>
     </nav>
     <div class="top-right">
+      <span id="lang-slot" class="lang-slot"></span>
       <span id="theme-slot" class="theme-slot"></span>
       <button id="status" class="status" type="button" aria-expanded="false" aria-controls="status-pop"><span class="dot" aria-hidden="true"></span><span class="status-text">…</span></button>
       <button id="burger" class="burger" type="button" aria-expanded="false" aria-controls="drawer" aria-label="Открыть меню">☰</button>
@@ -48,6 +50,7 @@
       <a href="#/teacher" data-view="teacher"><span aria-hidden="true">👩‍🏫</span> Учителю</a>
       <a href="#/connect" data-view="connect"><span aria-hidden="true">📱</span> Как подключить</a>
       </nav>
+      <div class="drawer-theme"><span class="muted small" data-i18n="lang.label">Язык интерфейса</span><span id="lang-slot-drawer"></span></div>
       <div class="drawer-theme"><span class="muted small">Оформление</span><span id="theme-slot-drawer"></span></div>
     </div>
   </div>

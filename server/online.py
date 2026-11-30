@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import i18n
+
 # Ответы Совы короткие (до 5–6 предложений, это задано в подсказке). Запас нужен потому, что у
 # «думающих» моделей рассуждение тоже расходует этот предел: слишком маленький обрежет ответ.
 MAX_TOKENS = 4096
@@ -87,7 +89,7 @@ def status() -> list[dict]:
 def test(pid: str) -> str:
     """Короткий пробный запрос: подошёл ли ключ. Возвращает начало ответа или поднимает ошибку."""
     text = ""
-    for piece in stream(pid, [{"role": "user", "content": "Ответь одним словом по-русски: готово"}]):
+    for piece in stream(pid, [{"role": "user", "content": "Ответь одним словом: готово"}]):
         text += piece
         if len(text) > 40:
             break
@@ -223,4 +225,4 @@ def stream(pid: str, messages: list[dict]):
     """Ответ онлайн-нейросети по кусочкам. Ошибки сети и сервиса поднимаются наружу."""
     if pid not in _STREAMERS or not _key(pid):
         raise RuntimeError(f"Нет ключа для {pid}")
-    yield from _STREAMERS[pid](messages)
+    yield from _STREAMERS[pid](i18n.apply(messages))

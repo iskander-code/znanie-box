@@ -1,6 +1,6 @@
 // Офлайн-режим: после первого открытия сайт целиком хранится на устройстве
 // и работает без интернета. Список файлов проверяется тестом (tests/engine.test.mjs).
-const VERSION = 'znanie-v14';
+const VERSION = 'znanie-v15';
 // Опыты PhET (≈95 МБ) не скачиваются заранее: каждый сохраняется при первом открытии
 // или по кнопке «Сохранить все опыты». Их кэш не очищается при обновлении сайта.
 const PHET = 'znanie-phet';
@@ -20,19 +20,29 @@ const FILES = [
   'data/library/history.json',
   'data/library/index.json',
   'data/library/physics.json',
+  'data/locales/en.json',
+  'data/locales/kk.json',
+  'data/locales/ru.json',
+  'data/phet-i18n.json',
   'data/phet.json',
+  'data/subject-keywords.json',
   'icon.svg',
   'index.html',
   'js/a11y.js',
   'js/app.js',
   'js/engine.js',
+  'js/discoveries.js',
   'js/graph-view.js',
+  'js/i18n.js',
   'js/ideas.js',
+  'js/illustrations.js',
+  'js/importer.js',
   'js/llm-browser.js',
   'js/doc-structure.js',
   'js/markdown.js',
   'js/online-browser.js',
   'js/qr.js',
+  'js/quickstart.js',
   'js/sandbox.js',
   'js/simulation-ui.js',
   'js/teacher.js',

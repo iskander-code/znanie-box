@@ -25,18 +25,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import i18n  # noqa: E402
 import llm  # noqa: E402
 from cache import AnswerCache  # noqa: E402
 from works import WorksStore  # noqa: E402
 import tts  # noqa: E402
 from graphs import extract, idea_feedback, parse_scenario  # noqa: E402
 from rag import Library, is_relevant  # noqa: E402
+from importer import Importer, removable_roots, save_multipart, save_raw, scan_usb, usb_allowed  # noqa: E402
 from teacher import Teacher, hash_pin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 USER_GRAPHS = ROOT / "data" / "user_graphs"
 LIB = Library(WEB / "data" / "library")
+# Учебники, загруженные учителем, хранятся в data/imported.json и сразу попадают в поиск Совы.
+IMPORTER = Importer(ROOT / "data", WEB, on_commit=LIB.add_docs)
+LIB.add_docs(IMPORTER.docs())
 TEACHER = Teacher(ROOT / "data" / "state.json")
 CACHE = AnswerCache(ROOT / "data" / "cache.sqlite")
 WORKS = WorksStore(ROOT / "data" / "works.sqlite")
@@ -249,7 +254,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _teacher(self) -> bool:
-        return TEACHER.check(self.headers.get("X-Teacher-Token"))
+        token = self.headers.get("X-Teacher-Token")
+        if not token and "token=" in self.path:  # EventSource не умеет заголовки — токен в адресе
+            m = re.search(r"[?&]token=([^&]+)", self.path)
+            token = m.group(1) if m else None
+        return TEACHER.check(token)
 
     def _denied(self):
         return self._json({"error": "Нужен вход учителя по PIN-коду"}, HTTPStatus.FORBIDDEN)
@@ -287,6 +296,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(work) if work else self._json({"error": "Работа не найдена"}, HTTPStatus.NOT_FOUND)
         if path == "/api/sims":
             return self._json(teacher_sims())
+        if path == "/api/library/imported":
+            return self._json(IMPORTER.docs())
+        if path in ("/api/teacher/imports", "/api/teacher/import-status", "/api/teacher/usb-scan"):
+            if not self._teacher():
+                return self._denied()
+            if path == "/api/teacher/imports":
+                return self._json({"jobs": IMPORTER.public()})
+            if path == "/api/teacher/usb-scan":
+                return self._json({"drives": [str(r) for r in removable_roots()], "files": scan_usb()})
+            return self._import_events()
         if path == "/api/graphs":
             USER_GRAPHS.mkdir(parents=True, exist_ok=True)
             graphs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(USER_GRAPHS.glob("*.json"))]
@@ -295,8 +314,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        i18n.set_lang(self.headers.get("X-Lang"))
         try:
+            if path == "/api/teacher/upload":
+                return self._upload()
             body = self._body()
+            if body.get("lang"):
+                i18n.set_lang(body.get("lang"))
             if path == "/api/search":
                 return self._json(LIB.search(str(body.get("query", ""))))
             if path == "/api/chat":
@@ -340,6 +364,27 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"ok": True, "reply": "ключ работает (модель отказалась от пробного вопроса)"})
                 except Exception as e:  # noqa: BLE001 — показываем учителю причину простыми словами
                     return self._json({"ok": False, "error": llm.online.describe(e)})
+            if path == "/api/teacher/usb-import":
+                if not self._teacher():
+                    return self._denied()
+                jobs, refused = [], []
+                for raw in body.get("paths") or []:
+                    src = usb_allowed(str(raw))
+                    if src:
+                        jobs.append(IMPORTER.add_usb(src))
+                    else:
+                        refused.append(str(raw))
+                return self._json({"jobs": jobs, "refused": refused})
+            m = re.fullmatch(r"/api/teacher/import/(\w+)/(commit|discard)", path)
+            if m:
+                if not self._teacher():
+                    return self._denied()
+                if m.group(2) == "discard":
+                    return self._json({"ok": IMPORTER.discard(m.group(1))})
+                keep = body.get("keep")
+                res = IMPORTER.commit(m.group(1), str(body.get("subject", "")), body.get("grade"), body.get("title"),
+                                      [int(i) for i in keep] if isinstance(keep, list) else None)
+                return self._json(res)
             if path == "/api/teacher/clear-cache":
                 if not self._teacher():
                     return self._denied()
@@ -438,6 +483,51 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         except Exception as e:  # ошибка модели не должна ронять сервер
             return self._json({"error": f"Ошибка: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def _upload(self):
+        """POST /api/teacher/upload: multipart/form-data или сам файл (X-Filename). Пишется на диск кусками."""
+        if not self._teacher():
+            return self._denied()
+        length = int(self.headers.get("Content-Length") or 0)
+        ctype = self.headers.get("Content-Type", "")
+        dest = IMPORTER.uploads
+        try:
+            if ctype.startswith("multipart/form-data"):
+                m = re.search(r'boundary="?([^";]+)"?', ctype)
+                if not m:
+                    raise ValueError("Нет границы формы")
+                files = save_multipart(self.rfile, length, m.group(1).encode(), dest)
+            else:
+                from urllib.parse import unquote
+                name = unquote(self.headers.get("X-Filename", "file.txt"))
+                from importer import safe_name
+                files = [(safe_name(name), save_raw(self.rfile, length, name, dest))]
+        except ValueError as e:
+            self.close_connection = True
+            return self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        jobs = [IMPORTER.add(name, path) for name, path in files]
+        return self._json({"jobs": jobs})
+
+    def _import_events(self):
+        """GET /api/teacher/import-status: живой прогресс (SSE). Событие при каждом изменении, не чаще 4 раз в секунду."""
+        import time
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        version = -1
+        started = time.time()
+        try:
+            while time.time() - started < 300:  # браузер переподключится сам
+                version = IMPORTER.wait(version, timeout=15)
+                data = json.dumps({"jobs": IMPORTER.public()}, ensure_ascii=False)
+                self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                self.wfile.flush()
+                time.sleep(0.25)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        self.close_connection = True
 
     def _teacher_ask(self, body: dict):
         """ИИ-помощник учителя: любой вопрос, ответ из знаний нейросети (Qwen или онлайн по выбору учителя)."""

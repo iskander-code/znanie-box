@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
+
+import i18n
 
 API_KEY = os.environ.get("OLLAMA_API_KEY", "").strip()
 BASE_URL = os.environ.get("ZNANIE_LLM_URL", "https://ollama.com" if API_KEY else "http://127.0.0.1:11434").rstrip("/")
@@ -22,6 +25,7 @@ PREFERRED = ["qwen3.5:4b", "qwen3:4b", "qwen2.5:3b", "gemma3:4b", "gemma3:1b"]
 THINKING = ("qwen3", "deepseek-r1", "magistral")
 
 _model_cache: dict[str, str | None] = {}
+_miss: dict[str, float] = {}
 
 
 def _request(path: str, payload: dict | None = None, timeout: float = 180) -> dict:
@@ -38,10 +42,14 @@ def model() -> str | None:
     """Имя доступной модели или None, если Ollama недоступна."""
     if "name" in _model_cache:
         return _model_cache["name"]
+    # Ollama не ответила недавно — не ждём снова: иначе /api/health тормозит и сайт не узнаёт свою Коробку.
+    if time.monotonic() - _miss.get("t", -1e9) < 20:
+        return None
     try:
-        names = [m["name"] for m in _request("/api/tags", timeout=3).get("models", [])]
+        names = [m["name"] for m in _request("/api/tags", timeout=1.5).get("models", [])]
     except (urllib.error.URLError, OSError, ValueError):
-        return None  # не кэшируем: Ollama могут запустить позже
+        _miss["t"] = time.monotonic()
+        return None  # проверим снова через 20 с: Ollama могут запустить позже
     chosen = next((m for m in [WANTED_MODEL, *PREFERRED] if m and m in names), names[0] if names else None)
     if chosen:
         _model_cache["name"] = chosen
@@ -69,7 +77,7 @@ def _payload(messages: list[dict], fmt: dict | None, temperature: float, max_tok
     options = {"temperature": temperature, "num_ctx": 4096}
     if max_tokens:
         options["num_predict"] = max_tokens  # предел длины: на слабом устройстве каждый лишний токен — это время
-    payload = {"model": m, "messages": messages, "stream": stream, "keep_alive": "60m", "options": options}
+    payload = {"model": m, "messages": i18n.apply(messages), "stream": stream, "keep_alive": "60m", "options": options}
     if fmt is not None:
         payload["format"] = fmt
     if m.startswith(THINKING):
