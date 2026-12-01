@@ -5,7 +5,7 @@
 //
 // Слайды собираются в docs/pitch/slides.html (скриншоты — docs/pitch/*.jpg, QR-код — генератор web/js/qr.js),
 // затем печатаются в PDF через установленный Microsoft Edge или Google Chrome. Интернет не нужен.
-import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -24,7 +24,8 @@ const topics = libIndex.reduce((s, x) => s + JSON.parse(readFileSync(join(root, 
 const labs = JSON.parse(readFileSync(join(root, 'web/data/phet.json'), 'utf8'));
 const graphs = JSON.parse(readFileSync(join(root, 'web/data/graphs/index.json'), 'utf8')).length;
 const jsTests = (readFileSync(join(root, 'tests/engine.test.mjs'), 'utf8').match(/^test\(/gm) || []).length;
-const pyTests = (readFileSync(join(root, 'tests/test_server.py'), 'utf8').match(/^ {4}def test_/gm) || []).length;
+const pyTests = readdirSync(join(root, 'tests')).filter((f) => /^test_.*\.py$/.test(f))
+  .reduce((s, f) => s + (readFileSync(join(root, 'tests', f), 'utf8').match(/^ {4}def test_/gm) || []).length, 0);
 const N = { subjects: libIndex.length, topics, labs: labs.length, phet: labs.filter((l) => !l.src).length, own: labs.filter((l) => l.own).length, graphs, tests: jsTests + pyTests };
 
 const qr = qrSVG(DEMO, { size: 190, margin: 2, label: 'QR-код демо-сайта' });
@@ -112,15 +113,15 @@ const slides = [
     <div class="stats small">
       <div><b>0,2–0,9 с</b><span>до первого слова ИИ (ноутбук с видеокартой)</span></div>
       <div><b>≈3 с</b><span>до первого слова на обычном процессоре</span></div>
-      <div><b>169 КБ</b><span>загрузка сайта на телефон</span></div>
+      <div><b>234 КБ</b><span>загрузка сайта на телефон (gzip)</span></div>
     </div>
-    <p class="banner">Следующий шаг — пилот в 2–3 сельских школах.</p>`),
+    <p class="banner">Уже есть: қазақша / русский / English · загрузка учебников с флешки · установка в один клик. Следующий шаг — пилот в 2–3 сельских школах.</p>`),
 
   slide(9, 'Для всех детей и безопасно', `<div class="cols3">
     <div class="card"><div class="ic">♿</div><h3>Доступность</h3><p>Режим для особых потребностей: крупный шрифт, высокий контраст, цвета для дальтоников (Okabe-Ito), озвучка, без анимаций. Экраны от 320 px.</p></div>
     <div class="card"><div class="ic">🔒</div><h3>Приватность</h3><p>Вопросы не покидают коробку, аккаунтов нет, статистика для учителя обезличена.</p></div>
     <div class="card"><div class="ic">🛡</div><h3>Честная учёба</h3><p>Вход учителя по PIN; режим контрольной без готовых ответов проверяет сервер, а не браузер.</p></div>
-  </div><p class="banner">Дальше: пилот → казахский язык → готовая коробка на мини-компьютере → учебники программы Казахстана.</p>`),
+  </div><p class="banner">Дальше: пилот → казахские тексты библиотеки → схемы по загруженным учебникам → готовая коробка на мини-компьютере.</p>`),
 
   slide(10, 'Состав команды и роли', `<div class="team-grid">
     <div class="card"><h3>Команда «${esc(teamName)}»</h3><ul class="members">${memberList.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>

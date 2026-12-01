@@ -63,7 +63,6 @@ async function boot() {
   const [subjects, index, labs] = await Promise.all([getJSON('data/library/index.json'), getJSON('data/graphs/index.json'), getJSON('data/phet.json').catch(() => [])]);
   S.labs = labs;
   S.subjects = subjects;
-  getJSON('data/phet-i18n.json').then((d) => { S.labI18n = d; if (location.hash.startsWith('#/labs')) route(); }).catch(() => { S.labI18n = {}; });
   setDemoTarget(() => (S.graphs?.[0] ? `#/explore/${encodeURIComponent(S.graphs[0].id)}` : '#/explore'));
   const parts = await Promise.all(subjects.map((s) => getJSON(`data/library/${s.id}.json`)));
   S.texts = parts.flatMap((docs, i) => docs.map((d) => ({ ...d, subject: subjects[i].name, subjectId: subjects[i].id })));
@@ -1083,6 +1082,11 @@ const labGrade = (l) => (l.topics.length ? Math.min(...l.topics.map((t) => S.tex
 const labTag = (l) => `${LAB_SUBJECTS[l.subject] || ''}${labGrade(l) ? ` · ${getLang() === 'ru' ? `с ${labGrade(l)} класса` : `${T('grade.n', { n: labGrade(l) })}+`}` : ''}`;
 
 function viewLabs(id) {
+  // Переводы опытов (≈40 КБ) нужны только здесь — загружаем при первом входе во вкладку, а не при открытии сайта.
+  if (!S.labI18n) {
+    S.labI18n = {};
+    getJSON('data/phet-i18n.json').then((d) => { S.labI18n = d; if (location.hash.startsWith('#/labs')) route(); }).catch(() => {});
+  }
   const lab = id && S.labs.find((l) => l.id === id);
   if (lab) {
     const topics = lab.topics.map((t) => S.texts.find((d) => d.id === t)).filter(Boolean);
