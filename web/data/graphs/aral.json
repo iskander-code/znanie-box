@@ -148,5 +148,46 @@
   "questions": [
     "Кто получил выгоду от орошения полей, а кто расплатился за неё? Как ты думаешь, можно ли было найти баланс?",
     "Почему плотина Кокарал спасла только Малый Арал? Что ещё нужно, чтобы улучшилось здоровье жителей?"
-  ]
+  ],
+  "source_lang": "ru",
+  "i18n": {
+    "kk": {
+      "title": "Арал теңізінің трагедиясы",
+      "labels": {
+        "irrigation": "Суаруға су алу",
+        "inflow": "Теңізге құятын өзен суы",
+        "level": "Теңіз деңгейі",
+        "salinity": "Судың тұздылығы",
+        "fish": "Теңіздегі балық",
+        "fishing": "Арал балық шаруашылығы",
+        "dust": "Құрғаған табаннан ұшқан тұз бен шаң",
+        "health": "Арал өңірі тұрғындарының денсаулығы",
+        "dam": "Көкарал бөгеті"
+      },
+      "scenarios": [
+        "Суаруға су алу күрт өсті",
+        "Көкарал бөгетін салды",
+        "Су алуды екі есе қысқартты"
+      ]
+    },
+    "en": {
+      "title": "The Aral Sea tragedy",
+      "labels": {
+        "irrigation": "Water taken for irrigation",
+        "inflow": "River inflow to the sea",
+        "level": "Sea level",
+        "salinity": "Water salinity",
+        "fish": "Fish in the sea",
+        "fishing": "Fishing in Aralsk",
+        "dust": "Salt and dust from the dried seabed",
+        "health": "Health of Aral region residents",
+        "dam": "Kokaral Dam"
+      },
+      "scenarios": [
+        "Water taken for irrigation rose sharply",
+        "The Kokaral Dam was built",
+        "Water withdrawal was halved"
+      ]
+    }
+  }
 }

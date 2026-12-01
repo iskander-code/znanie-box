@@ -10,11 +10,14 @@ import { renderMarkdown, markdownToText } from './markdown.js';
 import { docStructure } from './doc-structure.js';
 import { initSimulationUI, predictionFieldHTML, timelineHTML, debriefCardHTML, askDebrief, afterRun } from './simulation-ui.js';
 import { initSandbox, viewSandbox, openToMap, teacherWorksTab } from './sandbox.js';
-import { initI18n, t as T, tr, getLang, setLang, onLangChange, langSwitchHTML, syncLangButtons, withLang } from './i18n.js';
+import { initI18n, t as T, tr, getLang, formatGrade, stripGrade, gradeNum, setLang, onLangChange, langSwitchHTML, syncLangButtons, withLang } from './i18n.js';
 import { owl, subjectCover, icon } from './illustrations.js';
 import { openQuickStart, setDemoTarget, refreshQuickStart } from './quickstart.js';
 import { track, discoveriesHTML } from './discoveries.js';
 import { importerTab, initImporter, importedDocs } from './importer.js';
+import { initFeedback, myWorksHTML } from './feedback.js';
+import { labURL, attachBridge } from './phet-i18n-bridge.js';
+import { initFocus, focus, focusActive, focusBarHTML, focusSections, graphSubject, matches } from './focus.js';
 import { PROVIDERS as ONLINE, keyOf, setKey, onlineProvider, setOnlineProvider, onlineLabel, onlineStatus, streamOnline, testKey, describe as describeOnline, Refused } from './online-browser.js';
 
 const app = document.getElementById('app');
@@ -48,7 +51,66 @@ const postJSON = (url, body, headers = {}) => fetch(url, { method: 'POST', heade
   });
 const teacherPost = (url, body) => postJSON(url, body, { 'X-Teacher-Token': S.auth || '' });
 const isTeacher = () => !!S.auth;
-const graphById = (id) => S.graphs.find((g) => g.id === id);
+// ---------- материалы и схемы учителя на трёх языках ----------
+// Хранятся как оригинал + {source_lang, i18n: {kk: {...}, en: {...}}}. Нет перевода — оригинал с бейджем языка.
+const LOC = new Map();
+function locGraph(g) {
+  const lang = getLang();
+  const tr = g?.i18n?.[lang];
+  if (!g || !tr || g.source_lang === lang) return g;
+  const key = `${g.id}|${lang}`;
+  const hit = LOC.get(key);
+  if (hit && hit.base === g && hit.tr === tr) return hit.g;
+  // Свои глаголы связей («забирает воду и сокращает») написаны на языке оригинала — на другом языке берём общие.
+  const c = { ...g, title: tr.title || g.title, nodes: g.nodes.map((n) => ({ ...n, label: tr.labels?.[n.id] || n.label })),
+    edges: g.edges.map((e, i) => ({ ...e, verb: tr.verbs?.[i] || undefined })),
+    scenarios: (g.scenarios || []).map((x, i) => ({ ...x, label: tr.scenarios?.[i] || x.label })) };
+  LOC.set(key, { base: g, tr, g: c });
+  return c;
+}
+function locDoc(d) {
+  const tr = d?.i18n?.[getLang()];
+  return tr && d.source_lang !== getLang() ? { ...d, ...tr, translated: true } : d;
+}
+const LANG_SHORT = { kk: 'ҚАЗ', ru: 'РУС', en: 'ENG' };
+/** Бейдж языка оригинала и «Перевести сейчас» — только для материалов и схем учителя без перевода. */
+function langBadge(item, kind) {
+  if (!item) return '';
+  const own = kind === 'doc' ? item.imported : !S.builtinGraphs?.has(item.id);
+  const src = item.source_lang || 'ru';
+  if (!own || src === getLang() || item.i18n?.[getLang()]) return '';
+  return `<span class="lang-badge" title="${T('tr.original')}">${LANG_SHORT[src] || src}</span>
+    <button type="button" class="btn ghost small" data-action="translate-now" data-kind="${kind}" data-id="${esc(item.id)}">🌐 ${T('tr.translate')}</button>`;
+}
+async function translateNow(kind, id, btn) {
+  const lang = getLang();
+  const item = kind === 'doc' ? S.texts.find((d) => d.id === id) : S.graphs.find((g) => g.id === id);
+  if (!item) return;
+  if (btn) { btn.disabled = true; btn.textContent = T('tr.translating'); }
+  try {
+    let tr;
+    if (S.server) tr = (await postJSON('api/translate', { kind, id, lang })).i18n;
+    else if (browserAI() || onlineProvider()) {
+      const fields = kind === 'doc' ? { title: item.title, summary: item.summary || '', text: String(item.text).slice(0, 3000) }
+        : { title: item.title, ...Object.fromEntries(item.nodes.map((n) => [`node:${n.id}`, n.label])) };
+      const lname = { kk: 'Kazakh (Cyrillic, school textbook style)', ru: 'Russian', en: 'English' }[lang];
+      const out = await browserAsk([{ role: 'system', content: `Translate every string value of the JSON into ${lname}. Keep keys. Return ONLY JSON.` },
+        { role: 'user', content: JSON.stringify(fields) }], () => {}, 2500);
+      const data = JSON.parse((out.match(/\{[\s\S]*\}/) || ['{}'])[0]);
+      tr = kind === 'doc' ? { ...fields, ...data } : { title: data.title || item.title, labels: Object.fromEntries(Object.entries(data).filter(([k]) => k.startsWith('node:')).map(([k, v]) => [k.slice(5), v])) };
+      if (kind === 'doc') {
+        const docs = store.get('imported-docs', []);
+        const x = docs.find((d) => d.id === id);
+        if (x) { x.i18n = { ...(x.i18n || {}), [lang]: tr }; store.set('imported-docs', docs); }
+      }
+    } else throw new Error(T('tr.failed'));
+    item.i18n = { ...(item.i18n || {}), [lang]: tr };
+    route();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = `⚠ ${e.message || T('tr.failed')}`; }
+  }
+}
+const graphById = (id) => locGraph(S.graphs.find((g) => g.id === id));
 const nodeLabel = (g, id) => g.nodes.find((n) => n.id === id)?.label || id;
 const textOf = (g) => g.sourceText || S.texts.find((t) => t.id === g.text)?.text || '';
 const store = {
@@ -69,6 +131,8 @@ async function boot() {
   S.rebuildLibrary = () => { S.lib = new Library(S.texts); };
   S.rebuildLibrary();
   S.graphs = await Promise.all(index.map((id) => getJSON(`data/graphs/${id}.json`)));
+  S.builtinGraphs = new Set(S.graphs.map((g) => g.id)); // встроенные схемы удалить нельзя
+  S.graphs.push(...store.get('local-graphs', [])); // схемы учителя без Коробки
   S.server = await detectBox();
   // Учебники, которые учитель загрузил через «Загрузка материалов», — в той же библиотеке.
   const extra = await importedDocs(S);
@@ -200,6 +264,7 @@ function route() {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   closeDrawer();
+  document.querySelector('#main-nav a.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   if (view !== 'explore') document.body.classList.remove('ex-fs');
   const views = { '': viewHome, sova: viewSova, explore: viewExplore, build: viewBuild, teacher: viewTeacher, library: viewLibrary, labs: viewLabs, ai: viewAI, connect: viewConnect, sandbox: viewSandbox };
   (views[view] || viewHome)(id ? decodeURIComponent(id) : undefined);
@@ -207,13 +272,15 @@ function route() {
 }
 
 // ---------- главная ----------
-function graphCards(target) {
-  return `<div class="cards">${S.graphs.map((g) => `
+function graphCards(target, withFocus = true) {
+  const render = (list) => `<div class="cards">${list.map((g) => `
     <a class="card" href="#/${target}/${esc(g.id)}">
-      <span class="tag">${esc(g.subject || 'Своя схема')}${g.grade ? ` · ${g.grade} класс` : ''}</span>
-      <strong>${esc(g.title)}</strong>
+      <span class="tag">${esc(g.subject || 'Своя схема')}${gradeNum(g.grade) ? ` · ${formatGrade(g.grade)}` : ''}</span>
+      <strong>${esc(locGraph(g).title)}</strong>
       <span class="muted">${g.nodes.length} факторов · ${g.edges.length} связей${g.verified_by_teacher ? ' · проверено учителем' : ''}</span>
     </a>`).join('')}</div>`;
+  if (!withFocus) return render(S.graphs);
+  return focusBarHTML() + focusSections(S.graphs, (g) => ({ grade: g.grade, subject: graphSubject(g) }), render);
 }
 
 const subjName = (s) => (getLang() === 'ru' ? s.name : T(`subj.${s.id}`));
@@ -245,7 +312,7 @@ function viewHome() {
   </div>
   ${discoveriesHTML()}
   <h2>Схемы «Что будет, если…»</h2>
-  ${graphCards('explore')}
+  ${graphCards('explore', false)}
   <p class="note">Сова может ошибаться — проверяй её по источнику. Твои вопросы не уходят в интернет: всё работает внутри школьной коробки.</p>`;
 }
 
@@ -277,12 +344,14 @@ function docStructureHTML(doc) {
 }
 
 function viewLibrary(id) {
-  const doc = id && S.texts.find((t) => t.id === id);
+  const orig = id && S.texts.find((t) => t.id === id);
+  const doc = orig && locDoc(orig);
   if (doc) {
     const list = S.texts.filter((t) => t.subjectId === doc.subjectId);
     const i = list.indexOf(doc);
     app.innerHTML = `<a class="back" href="#/library/${doc.subjectId}">← ${esc(doc.subject)}</a>
-      <article class="doc" id="doc"><span class="tag">${esc(doc.subject)} · ${doc.grade} класс · ${esc(doc.section)}</span><h1>${esc(doc.title)}</h1><p>${esc(doc.text)}</p></article>
+      <article class="doc" id="doc"><span class="tag">${esc(doc.subject)} · ${formatGrade(doc.grade)} · ${esc(stripGrade(doc.section))}</span><h1>${esc(doc.title)} ${langBadge(orig, 'doc')}</h1><p>${esc(doc.text)}</p>
+        ${doc.translated && doc.partial ? `<details class="orig-text"><summary>${T('tr.original')} (${LANG_SHORT[orig.source_lang] || ''})</summary><p>${esc(orig.text)}</p></details>` : ''}</article>
       ${docStructureHTML(doc)}
       <div class="row"><button class="btn" data-action="speak-doc" aria-pressed="false">🔊 Озвучить текст</button>${doc.graph ? `<a class="btn primary" href="#/explore/${doc.graph}">🔀 Схема «Что будет, если…»</a>` : ''}
       ${labsFor(doc.id).map((l) => `<a class="btn primary" href="#/labs/${esc(l.id)}">🧪 Открыть лабораторию по теме: «${esc(l.title)}»</a>`).join('')}
@@ -293,27 +362,33 @@ function viewLibrary(id) {
   const subject = id && S.subjects.find((s) => s.id === id);
   if (subject) {
     const L = (S.lf ||= { grade: 'all', q: '' });
+    if (!L.touched && focus().grade !== 'all') L.grade = String(focus().grade); // класс урока — по умолчанию
     const docs = S.texts.filter((t) => t.subjectId === id);
     const grades = [...new Set(docs.map((d) => d.grade))].sort((a, b) => a - b);
     app.innerHTML = `<a class="back" href="#/library">← Библиотека</a>
       <h1>${subject.icon} ${esc(subject.name)}</h1>
       <div class="toolbar">
-        <div class="seg">${['all', ...grades].map((g) => `<button class="${String(L.grade) === String(g) ? 'on' : ''}" data-action="lib-grade" data-g="${g}">${g === 'all' ? 'Все классы' : `${g} кл.`}</button>`).join('')}</div>
+        <div class="seg">${['all', ...grades].map((g) => `<button class="${String(L.grade) === String(g) ? 'on' : ''}" data-action="lib-grade" data-g="${g}">${g === 'all' ? 'Все классы' : formatGrade(g, getLang(), true)}</button>`).join('')}</div>
         <input type="search" placeholder="Поиск по темам…" value="${esc(L.q)}" data-action-input="lib-q" aria-label="Поиск по темам">
       </div>
       <div id="lib-list"></div>`;
     renderLibList(id);
     return;
   }
+  const lesson = focusActive() ? S.texts.filter((d) => matches({ grade: d.grade, subject: d.subjectId })) : [];
   app.innerHTML = `<h1>Библиотека</h1>
-    <p class="muted">${S.texts.length} тем по школьной программе Казахстана. В настоящей коробке здесь же открываются Википедия, видеоуроки и симуляторы через Kiwix.</p>
+    ${focusBarHTML()}
+    ${focusActive() ? `<section class="focus-match"><h2>📌 ${T('focus.match')} <span class="count">${lesson.length}</span></h2>
+      ${lesson.length ? `<ul class="topics focus-topics">${lesson.slice(0, 60).map((d) => `<li><a href="#/library/${d.id}">${esc(d.title)}</a> <span class="muted small">${esc(d.subject)} · ${formatGrade(d.grade, getLang(), true)}</span></li>`).join('')}</ul>${lesson.length > 60 ? `<p class="muted small">+ ${lesson.length - 60}</p>` : ''}` : `<p class="muted">${T('focus.none')}</p>`}
+    </section><h2>🔭 ${T('focus.rest')}</h2>` : ''}
+    <p class="muted"><b>${S.texts.length}</b> <span>тем по школьной программе Казахстана.</span> <span>В настоящей коробке здесь же открываются Википедия, видеоуроки и симуляторы через Kiwix.</span></p>
     <div class="cards subjects">${S.subjects.map((s) => {
       const docs = S.texts.filter((t) => t.subjectId === s.id);
       const g = docs.map((d) => d.grade);
-      return `<a class="card" href="#/library/${s.id}"><span class="icon">${s.icon}</span><strong>${esc(s.name)}</strong><span class="muted">${docs.length} тем · ${Math.min(...g)}–${Math.max(...g)} классы</span></a>`;
+      return `<a class="card" href="#/library/${s.id}"><span class="icon">${s.icon}</span><strong>${esc(s.name)}</strong><span class="muted">${T('home.topics', { n: docs.length })} · ${T('grade.range', { a: Math.min(...g.map(Number)), b: Math.max(...g.map(Number)) })}</span></a>`;
     }).join('')}</div>
     <div class="lib-tabs" role="tablist" aria-label="Разделы библиотеки">
-      <a class="card lab-entry" href="#/labs"><span class="icon">🧪</span><strong>Интерактивные лаборатории (PhET)</strong><span class="muted">${S.labs.length} лабораторий: закон Ома, парниковый эффект, плотность, маятник, графики… Работают без интернета</span></a>
+      <a class="card lab-entry" href="#/labs"><span class="icon">🧪</span><strong>Интерактивные лаборатории (PhET)</strong><span class="muted"><b>${S.labs.length}</b> <span>лабораторий: закон Ома, парниковый эффект, плотность, маятник, графики… Работают без интернета</span></span></a>
     </div>`;
 }
 
@@ -326,7 +401,7 @@ function renderLibList(subjectId) {
   document.getElementById('lib-list').innerHTML = docs.length ? sections.map((key) => {
     const [grade, section] = key.split('|');
     const items = docs.filter((d) => `${d.grade}|${d.section}` === key);
-    return `<h2>${esc(section)} <span class="muted small">${grade} класс</span></h2><ul class="topics">${items.map((d) => `<li><a href="#/library/${d.id}">${esc(d.title)}</a>${d.graph ? ' <span class="chip graph small">🔀 схема</span>' : ''}</li>`).join('')}</ul>`;
+    return `<h2>${esc(stripGrade(section))} <span class="muted small">${formatGrade(grade)}</span></h2><ul class="topics">${items.map((d) => `<li><a href="#/library/${d.id}">${esc(locDoc(d).title)}</a>${d.graph ? ' <span class="chip graph small">🔀 схема</span>' : ''}</li>`).join('')}</ul>`;
   }).join('') : '<p class="muted">Ничего не найдено. Попробуй другое слово или спроси Сову.</p>';
 }
 
@@ -370,7 +445,7 @@ function viewSova() {
 function renderMsg(m, i) {
   const sources = (m.sources || []).map((s) => {
     const d = S.texts.find((t) => t.id === s.docId);
-    const where = d ? `${d.subject} · ${d.grade} кл. · ${d.section}` : '';
+    const where = d ? `${d.subject} · ${formatGrade(d.grade, getLang(), true)} · ${stripGrade(d.section)}` : '';
     const quote = (s.text || d?.text || '').slice(0, 220);
     return `<a class="chip src" href="#/library/${esc(s.docId)}" title="«${esc(quote)}»">📖 ${where ? `<span class="src-where">${esc(where)} —</span> ` : ''}«${esc(s.title)}»</a>`;
   }).join('');
@@ -680,7 +755,7 @@ function viewExplore(id) {
   document.body.classList.toggle('ex-fs', !!x.fs);
   app.innerHTML = `
   <a class="back" href="#/explore">← Все схемы</a>
-  <div class="ex-head"><div><span class="tag">${esc(g.subject || 'Своя схема')}${g.grade ? ` · ${g.grade} класс` : ''}</span><h1>${esc(g.title)}</h1>
+  <div class="ex-head"><div><span class="tag">${esc(g.subject || 'Своя схема')}${gradeNum(g.grade) ? ` · ${formatGrade(g.grade)}` : ''}</span><h1>${esc(g.title)} ${langBadge(S.graphs.find((x) => x.id === g.id), 'graph')}</h1>
     <p class="muted">${g.verified_by_teacher ? '✓ Схема проверена учителем' : 'Черновик схемы'} · <button class="link" data-action="toggle-text">${x.showText ? 'Скрыть текст' : 'Показать текст параграфа'}</button></p></div>
     <a class="btn" href="#/build/${esc(g.id)}">🧩 Собрать самому</a></div>
   ${x.showText ? `<div class="paragraph">${highlightEvidence(textOf(g), g)}</div>` : ''}
@@ -944,6 +1019,7 @@ function viewBuild(id) {
     app.innerHTML = `<h1>Собери сам</h1>
     <p class="muted">Читаешь параграф по одной фразе и отвечаешь на три вопроса: <strong>что причина</strong>, <strong>что следствие</strong> и <strong>как они связаны</strong>. Из твоих ответов шаг за шагом складывается схема причин и следствий. Потом её можно «запустить» во вкладке «Что будет, если…».</p>
     <a class="card sandbox-entry" href="#/sandbox"><span class="icon">🧠</span><strong>Песочница — свободная карта мыслей</strong><span class="muted">Не только связи из параграфа: создавай свои факторы и стрелки («провоцирует», «тормозит», «является скрытой причиной»), пиши заметки, советуйся с Совой и отправляй работу учителю</span></a>
+    ${myWorksHTML()}
     ${graphCards('build')}`;
     return;
   }
@@ -1098,7 +1174,7 @@ function viewLabs(id) {
     ${x.goal ? `<p class="lab-goal"><strong>${T('lab.goal')}:</strong> ${esc(x.goal)}</p>` : ''}
     <div class="info lab-task"><strong>Попробуй:</strong> ${esc(x.task)}</div>
     ${labGlossaryHTML(lab, x)}
-    <div class="lab-frame"><iframe id="lab-frame" src="${esc(labSrc(lab))}" title="${esc(x.title)}" allow="fullscreen" allowfullscreen loading="lazy"></iframe></div>
+    <div class="lab-frame"><iframe id="lab-frame" title="${esc(x.title)}" allow="fullscreen" allowfullscreen></iframe></div>
     <div class="row">
       <button class="btn" data-action="lab-full">⛶ Во весь экран</button>
       <a class="btn ghost" href="${esc(labSrc(lab))}" target="_blank" rel="noopener">Открыть в отдельной вкладке</a>
@@ -1106,8 +1182,12 @@ function viewLabs(id) {
     </div>
     ${x.question ? `<div class="step lab-q"><strong>❓ ${T('lab.question')}:</strong> ${esc(x.question)}</div>` : ''}
     ${topics.length ? `<h2>Темы в библиотеке</h2>
-    <div class="row">${topics.map((d) => `<a class="chip" href="#/library/${d.id}">${esc(d.title)} · ${d.grade} кл.</a>`).join('')}</div>` : ''}
+    <div class="row">${topics.map((d) => `<a class="chip" href="#/library/${d.id}">${esc(d.title)} · ${formatGrade(d.grade, getLang(), true)}</a>`).join('')}</div>` : ''}
     <p class="note">${labCredit(lab)}</p>`;
+    // Язык внутри опыта: ru/en — встроенный в PhET, kk — казахский набор строк и мост по тексту.
+    const frame = document.getElementById('lab-frame');
+    attachBridge(frame, getLang());
+    labURL(lab, getLang(), PHET_PARAMS).then((u) => { if (document.getElementById('lab-frame') === frame) frame.src = u; });
     return;
   }
   const f = (S.labFilter ||= 'all');
@@ -1119,13 +1199,14 @@ function viewLabs(id) {
   <div class="row" role="group" aria-label="Предмет">
     ${[['all', 'Все'], ...subjects].map(([k, v]) => `<button class="chip${f === k ? ' graph' : ''}" data-action="lab-filter" data-f="${k}" aria-pressed="${f === k}">${v}</button>`).join('')}
   </div>
-  <div class="cards">${list.map((l) => `
+  ${focusBarHTML()}
+  ${focusSections(list, (l) => ({ grades: l.topics.map((t) => S.texts.find((d) => d.id === t)?.grade).filter(Boolean), subject: l.subject }), (items) => `<div class="cards">${items.map((l) => `
     <a class="card lab-card" href="#/labs/${esc(l.id)}">
       ${subjectCover(l.subject, 34)}
       <span class="tag">${labTag(l)}${l.own ? ' · ★' : ''}</span>
       <strong>${esc(labText(l).title)}</strong>
       <span class="muted">${esc(labText(l).goal || labText(l).task)}</span>
-    </a>`).join('')}</div>
+    </a>`).join('')}</div>`)}
   ${S.server ? '' : `<section class="step lab-save">
     <h3>📥 Сохранить опыты на это устройство</h3>
     <p class="muted small">Обычно опыт сохраняется, когда его открывают в первый раз. Чтобы заранее сохранить все ${S.labs.filter((l) => !l.src).length} опытов PhET (около 95 МБ), нажми кнопку, пока есть интернет.</p>
@@ -1195,18 +1276,89 @@ function viewTeacher(tab) {
   const panels = { import: importerTab, schemes: teacherSchemesTab, works: teacherWorksTab, ai: teacherAISection, analytics: teacherAnalyticsTab, settings: teacherSettingsTab };
   app.innerHTML = `
   <div class="ex-head"><h1>Кабинет учителя</h1><div class="row"><span class="badge on">✓ Режим учителя</span><button class="btn ghost" data-action="t-logout">Выйти</button></div></div>
-  <nav class="tabs" role="tablist" aria-label="Разделы кабинета">
-    ${TABS.map(([id, icon, label]) => `<a role="tab" href="#/teacher/${id}" aria-selected="${t.tab === id}" class="${t.tab === id ? 'on' : ''}"><span aria-hidden="true">${icon}</span> ${label}</a>`).join('')}
-  </nav>
-  <div role="tabpanel">${panels[t.tab]()}</div>`;
+  <div class="segbar">
+    <button type="button" class="seg-arrow prev" data-seg="-1" aria-label="‹" tabindex="-1" hidden>‹</button>
+    <nav class="tabs seg-tabs" role="tablist" aria-label="Разделы кабинета" id="teacher-tabs">
+      ${TABS.map(([id, icon, label]) => `<a role="tab" id="tab-${id}" href="#/teacher/${id}" aria-selected="${t.tab === id}" aria-controls="teacher-panel" tabindex="${t.tab === id ? 0 : -1}" class="${t.tab === id ? 'on' : ''}"><span aria-hidden="true">${icon}</span> ${label}${id === 'works' && t.unreviewed ? ` <span class="count" aria-label="${t.unreviewed}">${t.unreviewed}</span>` : ''}</a>`).join('')}
+    </nav>
+    <button type="button" class="seg-arrow next" data-seg="1" aria-label="›" tabindex="-1" hidden>›</button>
+  </div>
+  <div role="tabpanel" id="teacher-panel" aria-labelledby="tab-${t.tab}">${panels[t.tab]()}</div>`;
+  initSegbar();
+  countUnreviewed();
   if (t.tab === 'schemes' && t.graph) renderGraph(document.getElementById('graph'), t.graph, {});
   if (t.tab === 'ai') { const box = document.getElementById('ai-messages'); if (box) box.scrollTop = box.scrollHeight; }
+}
+
+/** Таб-бар в одну линию: стрелки появляются, только если вкладки не помещаются. */
+function initSegbar() {
+  const bar = document.getElementById('teacher-tabs');
+  if (!bar) return;
+  const wrap = bar.parentElement;
+  const sync = () => {
+    const over = bar.scrollWidth > bar.clientWidth + 2;
+    wrap.querySelector('.prev').hidden = !over || bar.scrollLeft < 4;
+    wrap.querySelector('.next').hidden = !over || bar.scrollLeft + bar.clientWidth > bar.scrollWidth - 4;
+  };
+  bar.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  bar.addEventListener('scroll', sync, { passive: true });
+  wrap.addEventListener('click', (ev) => { const b = ev.target.closest('[data-seg]'); if (b) bar.scrollBy({ left: Number(b.dataset.seg) * bar.clientWidth * 0.7, behavior: 'smooth' }); });
+  bar.addEventListener('keydown', (ev) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+    const tabs = [...bar.querySelectorAll('[role=tab]')];
+    const i = tabs.indexOf(document.activeElement);
+    const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (i + (ev.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    ev.preventDefault();
+    tabs[j].focus();
+    location.hash = tabs[j].getAttribute('href');
+  });
+  if ('ResizeObserver' in window) new ResizeObserver(sync).observe(bar);
+  sync();
+}
+
+/** Счётчик непроверенных работ на вкладке «Работы учеников». */
+async function countUnreviewed() {
+  const t = S.teacher;
+  if (t.counting || Date.now() - (t.countedAt || 0) < 15000) return;
+  t.counting = true;
+  try {
+    const list = S.server ? (await (await fetch('api/teacher/works', { headers: { 'X-Teacher-Token': S.auth || '' } })).json()).works || []
+      : store.get('student-works', []);
+    const n = list.filter((w) => !w.reviewed).length;
+    t.countedAt = Date.now();
+    if (n !== (t.unreviewed || 0)) { t.unreviewed = n; if (location.hash.startsWith('#/teacher')) viewTeacher(); }
+  } catch { /* нет связи — счётчик не показываем */ } finally { t.counting = false; }
+}
+
+/** Свои схемы учителя (не встроенные) с удалением. */
+function myGraphsHTML() {
+  const mine = S.graphs.filter((g) => !S.builtinGraphs?.has(g.id));
+  if (!mine.length) return '';
+  return `<section class="step my-graphs"><h3>🗂 ${T('del.myGraphs')} <span class="count">${mine.length}</span></h3>
+    <ul class="imp-lib">${mine.map((g) => `<li class="imp-lib-item"><a href="#/explore/${esc(g.id)}"><strong>${esc(g.title)}</strong></a>
+      <span class="muted small">${esc(g.subject || '')}${gradeNum(g.grade) ? ` · ${formatGrade(g.grade)}` : ''} · ${g.nodes.length} / ${g.edges.length}</span>
+      <button type="button" class="btn ghost small danger" data-action="graph-del" data-id="${esc(g.id)}" data-name="${esc(g.title)}">🗑 ${T('del.graph')}</button></li>`).join('')}</ul></section>`;
+}
+
+async function deleteGraph(id, name) {
+  if (!confirm(T('del.confirm', { name }))) return;
+  try {
+    if (S.server) {
+      const r = await fetch(`api/teacher/graphs/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Teacher-Token': S.auth || '' } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    } else {
+      store.set('local-graphs', store.get('local-graphs', []).filter((g) => g.id !== id));
+    }
+    S.graphs = S.graphs.filter((g) => g.id !== id);
+    S.teacher.msg = `✓ ${T('del.done')}`;
+  } catch (e) { S.teacher.msg = `⚠ ${e.message}`; }
+  viewTeacher();
 }
 
 function teacherSchemesTab() {
   const t = S.teacher;
   const canExtract = S.server?.llm;
-  return `
+  return `${myGraphsHTML()}
   <section class="step">
     <h3>🔀 Редактор схем</h3>
     <p class="muted">Вставьте параграф — нейросеть предложит схему причин и следствий. Каждая связь проверяется по цитате из текста: подтверждённые отмечены ✓, а связи с неточной цитатой показаны пунктиром — их нужно проверить. Одобрите схему — тогда она появится у учеников.</p>
@@ -1246,7 +1398,7 @@ function teacherAnalyticsTab() {
   return `
   <section class="step">
     <h3>📊 Сложные темы класса</h3>
-    <p class="muted small">Обезличенно: без имён и текстов вопросов — только сколько раз по теме спрашивали Сову, просили подсказку, готовый ответ или жаловались на ошибку. ${S.server ? 'Данные со всех устройств класса.' : 'Данные с этого устройства.'}</p>
+    <p class="muted small">Обезличенно: без имён и текстов вопросов — только сколько раз по теме спрашивали Сову, просили подсказку, готовый ответ или жаловались на ошибку. <span>${S.server ? 'Данные со всех устройств класса.' : 'Данные с этого устройства.'}</span></p>
     ${t.summary === null ? '<p class="muted">Загрузка…</p>' : t.summary.length ? `<div class="table-wrap"><table class="table">
       <thead><tr><th scope="col">Тема</th><th scope="col">Вопросов</th><th scope="col">Подсказок</th><th scope="col">Готовых ответов</th><th scope="col">«Тут ошибка»</th></tr></thead>
       <tbody>${t.summary.map((r) => `<tr><th scope="row"><a href="#/library/${esc(r.docId)}">${esc(r.title)}</a></th><td>${r.question}</td><td>${r.hint}</td><td>${r.answer}</td><td>${r.report}</td></tr>`).join('')}</tbody></table></div>
@@ -1256,7 +1408,7 @@ function teacherAnalyticsTab() {
 
   <section class="step">
     <h3>🔀 Где ошибаются в симуляциях «Что будет, если…»</h3>
-    <p class="muted small">Обезличенно: по каждой схеме — сколько раз запускали с прогнозом, какая доля прогнозов неверна и какие факторы угадывают хуже всего. ${S.server ? 'Данные со всех устройств класса.' : 'Данные с этого устройства.'}</p>
+    <p class="muted small">Обезличенно: по каждой схеме — сколько раз запускали с прогнозом, какая доля прогнозов неверна и какие факторы угадывают хуже всего. <span>${S.server ? 'Данные со всех устройств класса.' : 'Данные с этого устройства.'}</span></p>
     ${sims === null ? '<p class="muted">Загрузка…</p>' : sims.length ? `<div class="table-wrap"><table class="table">
       <thead><tr><th scope="col">Схема</th><th scope="col">Запусков</th><th scope="col">Неверных прогнозов</th><th scope="col">Труднее всего</th></tr></thead>
       <tbody>${sims.map((r) => `<tr><th scope="row"><a href="#/explore/${esc(r.graphId)}">${esc(r.title)}</a></th><td>${r.runs}</td><td>${Math.round(r.errorRate * 100)}% (${r.wrong} из ${r.predictions})</td><td>${r.hardest.map(esc).join(', ') || '—'}</td></tr>`).join('')}</tbody></table></div>`
@@ -1290,7 +1442,7 @@ function teacherSettingsTab() {
 
   <section class="step">
     <h3>⚡ Кэш ответов на частые вопросы</h3>
-    <p class="muted small">Если ученики задают одинаковый вопрос, ответ отдаётся сразу из кэша, без нейросети. ${S.server ? (cache ? `Сейчас сохранено ответов: ${cache.answers}, выдано из кэша: ${cache.hits}.` : '') : 'Без коробки кэш хранится в этом браузере.'} Очистите кэш, если поправили тексты библиотеки или хотите свежие ответы.</p>
+    <p class="muted small">Если ученики задают одинаковый вопрос, ответ отдаётся сразу из кэша, без нейросети. <span>${S.server ? (cache ? `Сейчас сохранено ответов: ${cache.answers}, выдано из кэша: ${cache.hits}.` : '') : 'Без коробки кэш хранится в этом браузере.'}</span> <span>Очистите кэш, если поправили тексты библиотеки или хотите свежие ответы.</span></p>
     <button class="btn" data-action="t-clear-cache">Очистить кэш</button>
     ${t.cacheMsg ? `<span class="muted small" role="status"> ${esc(t.cacheMsg)}</span>` : ''}
   </section>`;
@@ -1384,7 +1536,7 @@ function viewConnect() {
     </svg>
   </figure>
   <div class="cards analogies">
-    <div class="card"><span class="icon">📚</span><strong>Библиотека = книжный шкаф</strong><span class="muted">${S.texts.length} тем по 7 предметам лежат внутри Коробки.</span></div>
+    <div class="card"><span class="icon">📚</span><strong>Библиотека = книжный шкаф</strong><span class="muted"><b>${S.texts.length}</b> <span>тем по 7 предметам лежат внутри Коробки.</span></span></div>
     <div class="card"><span class="icon">🦉</span><strong>Сова = умный помощник</strong><span class="muted">Читает только книги из шкафа и не выдумывает. Если ответа там нет — так и говорит, а ответ нейросети помечает знаком ⚠.</span></div>
     <div class="card"><span class="icon">🔀</span><strong>Симулятор = конструктор последствий</strong><span class="muted">Меняешь одно условие — и видишь, что произойдёт дальше по цепочке.</span></div>
     <div class="card"><span class="icon">🚫</span><strong>Интернет = не нужен</strong><span class="muted">Всё уже внутри. Вопросы учеников никуда не уходят.</span></div>
@@ -1441,7 +1593,7 @@ const actions = {
   'connect-ai': () => connectLocalAI(true),
   'chat-mode': (d) => { S.chat.mode = d.mode; S.chat.quiz = null; viewSova(); },
   'ask-example': (d) => sendChat(d.q),
-  'lib-grade': (d) => { S.lf.grade = d.g; viewLibrary(location.hash.split('/')[2]); },
+  'lib-grade': (d) => { S.lf.grade = d.g; S.lf.touched = true; viewLibrary(location.hash.split('/')[2]); },
   'ask-about': (d) => { location.hash = '#/sova'; setTimeout(() => sendChat(`Расскажи про тему «${d.title}»`), 0); },
   'speak-doc': async (d, el) => {
     const doc = document.getElementById('doc');
@@ -1532,6 +1684,8 @@ const actions = {
   'ai-example': (d) => askTeacherAI(d.q),
   'ai-clear': () => { S.ai.messages = []; viewTeacher(); },
   'lab-filter': (d) => { S.labFilter = d.f; viewLabs(); },
+  'graph-del': (d) => deleteGraph(d.id, d.name),
+  'translate-now': (d, el) => translateNow(d.kind, d.id, el),
   'lab-full': () => { const f = document.getElementById('lab-frame'); (f.requestFullscreen || f.webkitRequestFullscreen)?.call(f); },
   'labs-save': (d, el) => saveAllLabs(el),
   'bd-pick': (d) => {
@@ -1622,7 +1776,7 @@ function teacherAISection() {
   const who = S.server ? (S.server.model || 'нейросеть') : browserAI();
   return `<section class="step">
     <h3>🤖 ИИ-помощник учителя</h3>
-    <p class="muted small">Отвечает на любые вопросы из своих знаний, а не из библиотеки сайта: план урока, задачи с ответами, как объяснить тему, проверочные вопросы. ${ready ? `Сейчас отвечает: <strong>${esc(who)}</strong>.` : ''} Нейросеть может ошибаться — проверяйте факты по учебнику.</p>
+    <p class="muted small">Отвечает на любые вопросы из своих знаний, а не из библиотеки сайта: план урока, задачи с ответами, как объяснить тему, проверочные вопросы. <span>${ready ? `Сейчас отвечает: <strong>${esc(who)}</strong>.` : ''} Нейросеть может ошибаться — проверяйте факты по учебнику.</span></p>
     ${ready ? '' : `<div class="info">${S.server ? 'Нейросеть не запущена: запустите Ollama или задайте ключ онлайн-нейросети (раздел «Какая нейросеть отвечает»).' : 'Нейросеть не найдена: запустите коробку или включите Ollama на этом компьютере (<a href="#/ai">как включить</a>).'}</div>`}
     <div class="row ai-templates">${TEACHER_AI_TEMPLATES.map(([label, q]) => `<button type="button" class="chip" data-action="ai-template" data-q="${esc(q)}" ${ready ? '' : 'disabled'}>${label}</button>`).join('')}</div>
     <div class="messages ai-messages" id="ai-messages" aria-live="polite">
@@ -1767,7 +1921,7 @@ function providerSection() {
       ${list.map(card).join('')}
     </div>
     <p class="muted small">⚠ Онлайн-нейросети работают только с интернетом, и вопросы учеников уходят в сервис компании-разработчика. Если интернет пропадёт, ответит модель без интернета.
-    ${box ? 'Ключ хранится на коробке, в браузеры учеников он не попадает.' : 'Без коробки ключ хранится только в этой вкладке браузера и стирается, когда её закрывают. В коде сайта ключей нет.'}
+    <span>${box ? 'Ключ хранится на коробке, в браузеры учеников он не попадает.' : 'Без коробки ключ хранится только в этой вкладке браузера и стирается, когда её закрывают. В коде сайта ключей нет.'}</span>
     Где взять ключ: Claude — console.anthropic.com, GPT — platform.openai.com, Gemini — aistudio.google.com.</p>
     ${S.teacher.providerError ? `<div class="info bad" role="alert">${esc(S.teacher.providerError)}</div>` : ''}
   </section>`;
@@ -1823,6 +1977,24 @@ for (const id of ['theme-slot', 'theme-slot-drawer']) {
   });
 }
 applyTheme(currentTheme());
+
+// ---------- размер шрифта: Аа (обычный → крупный → очень крупный) ----------
+const FS = ['', 'l', 'xl'];
+function syncFs() {
+  const cur = document.documentElement.dataset.fs || '';
+  const b = document.getElementById('fs-btn');
+  if (b) { b.setAttribute('aria-pressed', String(!!cur)); b.title = `${tr('Размер шрифта')}: ${cur === 'xl' ? '125%' : cur === 'l' ? '112%' : '100%'}`; }
+}
+function cycleFs() {
+  const cur = document.documentElement.dataset.fs || '';
+  const next = FS[(FS.indexOf(cur) + 1) % FS.length];
+  if (next) document.documentElement.dataset.fs = next; else delete document.documentElement.dataset.fs;
+  try { localStorage.setItem('fs', next); } catch { /* приватный режим */ }
+  syncFs();
+}
+document.getElementById('fs-btn')?.addEventListener('click', cycleFs);
+document.addEventListener('click', (ev) => { if (ev.target.closest('[data-fs-cycle]')) cycleFs(); });
+syncFs();
 
 // ---------- язык интерфейса: ҚАЗ | РУС | ЕNG ----------
 for (const id of ['lang-slot', 'lang-slot-drawer']) {
@@ -1896,5 +2068,7 @@ window.addEventListener('offline', renderOffline);
 
 initSimulationUI({ S, esc, renderMarkdown, liveBubble, chatServer, browserAI, cachedBrowserAsk });
 initImporter({ S, esc, getJSON, teacherPost, route, viewTeacher });
+initFeedback({ S, esc, store, postJSON });
+initFocus({ S, store, route });
 initSandbox({ S, app, esc, store, renderMarkdown, renderGraph, postJSON, teacherPost, viewTeacher, logoutTeacher });
 boot().catch((e) => { app.innerHTML = `<div class="info bad">Не удалось загрузить приложение: ${esc(e.message)}. Откройте его через сервер (<code>python server/server.py</code>), а не как файл.</div>`; });

@@ -3,6 +3,7 @@
 // и вкладка учителя «Работы учеников».
 import { askContext } from './simulation-ui.js';
 import { track } from './discoveries.js';
+import { rememberWork, myWorksHTML } from './feedback.js';
 import { SANDBOX_HELP_PROMPT, WORK_REVIEW_PROMPT } from './llm-browser.js';
 
 let ctx = null;
@@ -97,6 +98,7 @@ export function viewSandbox() {
   ctx.app.innerHTML = `
   <div class="ex-head"><div><h1>🧠 Песочница — моя карта мыслей</h1>
     <p class="muted">Строй свою карту: любые факторы, свои стрелки и подписи («провоцирует», «тормозит», «является скрытой причиной»). Записывай рассуждения, советуйся с Совой и отправь работу учителю.</p></div></div>
+  ${myWorksHTML()}
   <label class="sb-title">Тема исследования <input data-sb-input="title" maxlength="120" value="${esc(m.title)}" placeholder="Например: Почему высохло Аральское море?"></label>
   <div class="sandbox">
     <div class="sb-main">
@@ -190,11 +192,14 @@ async function sendWork(name, topic) {
   const work = { name, topic, map: { nodes: m.nodes, edges: m.edges }, notes: m.notes };
   try {
     if (ctx.S.server) {
-      await ctx.postJSON('api/student-works', work);
+      const res = await ctx.postJSON('api/student-works', work);
+      if (res.token) rememberWork({ token: res.token, topic });
       st.sent = `✓ Работа «${topic}» отправлена учителю.`;
     } else {
       const all = ctx.store.get(LOCAL_WORKS, []);
-      all.unshift({ ...work, id: Date.now(), created: Date.now() / 1000, comment: '', grade: '', reviewed: false });
+      const id = Date.now();
+      all.unshift({ ...work, id, created: id / 1000, comment: '', grade: '', reviewed: false });
+      rememberWork({ localId: id, topic });
       ctx.store.set(LOCAL_WORKS, all.slice(0, 100));
       st.sent = `✓ Работа «${topic}» сохранена на этом устройстве для учителя.`;
     }
@@ -358,7 +363,7 @@ export function teacherWorksTab() {
   }
   return `<section class="step">
     <h3>📥 Работы учеников</h3>
-    <p class="muted small">Карты мыслей и заметки из «Песочницы». ${ctx.S.server ? 'Со всех устройств, подключённых к Коробке.' : 'Без Коробки — работы, сохранённые на этом устройстве.'}</p>
+    <p class="muted small">Карты мыслей и заметки из «Песочницы». <span>${ctx.S.server ? 'Со всех устройств, подключённых к Коробке.' : 'Без Коробки — работы, сохранённые на этом устройстве.'}</span></p>
     ${w.list.length ? `<div class="cards">${w.list.map((x) => `<button class="card work-card" data-sb="w-open" data-id="${esc(x.id)}">
       <span class="tag">${x.reviewed ? `✓ проверено${x.grade ? ` · ${esc(x.grade)}` : ''}` : '● новая'}</span>
       <strong>${esc(x.topic)}</strong>

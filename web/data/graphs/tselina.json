@@ -139,5 +139,42 @@
   "questions": [
     "Почему через несколько лет после начала освоения целины урожаи в некоторые годы стали падать? Найди цепочку на схеме.",
     "Как целина изменила состав населения Северного Казахстана и к каким последствиям для культуры и языка это могло привести?"
-  ]
+  ],
+  "source_lang": "ru",
+  "i18n": {
+    "kk": {
+      "title": "Тың жерлерді игеру",
+      "labels": {
+        "plow": "Жыртылған дала ауданы",
+        "sown": "Егістік ауданы",
+        "grain": "Астық өнімі",
+        "migrants": "Тыңға келген жұмысшылар",
+        "share": "Солтүстіктегі келімсек халық үлесі",
+        "erosion": "Топырақтың жел эрозиясы",
+        "soil": "Құнарлы топырақ қабаты",
+        "protect": "Топырақ қорғайтын егіншілік"
+      },
+      "scenarios": [
+        "Даланы одан да көп жыртты",
+        "Топырақ қорғайтын егіншілікті бірден енгізді"
+      ]
+    },
+    "en": {
+      "title": "Development of the Virgin Lands",
+      "labels": {
+        "plow": "Area of ploughed steppe",
+        "sown": "Sown area",
+        "grain": "Grain harvest",
+        "migrants": "Workers arriving in the Virgin Lands",
+        "share": "Share of newcomers in the north",
+        "erosion": "Wind erosion of soil",
+        "soil": "Fertile topsoil",
+        "protect": "Soil-protective farming"
+      },
+      "scenarios": [
+        "Even more steppe was ploughed",
+        "Soil-protective farming was introduced at once"
+      ]
+    }
+  }
 }

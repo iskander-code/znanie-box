@@ -334,3 +334,135 @@ class QrAndLauncherTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FixesTest(unittest.TestCase):
+    """Исправления финала: класс без дублей, удаление, отзыв учителя ученику, переводы, модель для казахского."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_grade_is_normalized_and_old_duplicates_are_migrated(self):
+        self.assertEqual([importer.normalize_grade(x) for x in ("8", 8, "8 класс", "8-сынып", "Grade 8", "8 класс 8 класс", "", None)],
+                         [8, 8, 8, 8, 8, 8, None, None])
+        self.assertEqual(importer.strip_grade("Физика 8 класс 8 класс"), "Физика")
+        data = self.tmp / "data"
+        data.mkdir()
+        (data / "imported.json").write_text(json.dumps([{"id": "uX-0", "grade": "8 класс", "section": "Физика 8 класс", "title": "§1", "text": "т" * 300}], ensure_ascii=False), encoding="utf-8")
+        imp = importer.Importer(data, WEB, log=lambda *_: None)
+        d = imp.docs()[0]
+        self.assertEqual((d["grade"], d["section"]), ("8", "Физика"), "миграция при запуске убрала «8 класс 8 класс»")
+
+    def test_remove_material_and_search_index(self):
+        imp = importer.Importer(self.tmp / "data", WEB, log=lambda *_: None)
+        words = ["квазитрон", "мегафлюкс", "гиперзонд"]
+        docs = [{"id": f"uJOB-{i}", "grade": "8", "section": "Физика", "title": f"§{i}", "text": f"Уникальный термин {w} встречается здесь. " * 5,
+                 "subjectId": "physics", "subject": "Физика", "imported": True} for i, w in enumerate(words)]
+        imp._save_docs(docs)
+        lib = Library(WEB / "data" / "library", extra=docs)
+        self.assertEqual(lib.search("мегафлюкс")[0]["docId"], "uJOB-1")
+        gone = imp.remove("uJOB-1")
+        lib.remove_docs(gone)
+        self.assertEqual(gone, ["uJOB-1"])
+        self.assertFalse(any(f["docId"] == "uJOB-1" for f in lib.search("мегафлюкс")), "удалённая тема не находится")
+        gone = imp.remove("uJOB")  # весь материал
+        lib.remove_docs(gone)
+        self.assertEqual(sorted(gone), ["uJOB-0", "uJOB-2"])
+        self.assertEqual(imp.docs(), [])
+        self.assertEqual(len(lib.docs), 700)
+
+    def test_translation_is_stored_per_language(self):
+        import translate
+        doc = {"id": "u1-0", "title": "Сила тока", "text": "Электрический ток — движение зарядов.", "summary": "Ток"}
+        fake = lambda obj, lang: {k: f"[{lang}] {v}" for k, v in obj.items()}  # noqa: E731
+        with mock.patch.object(translate, "translate_obj", side_effect=fake):
+            self.assertTrue(translate.translate_doc(doc))
+        self.assertEqual(doc["source_lang"], "ru")
+        self.assertEqual(sorted(doc["i18n"]), ["en", "kk"])
+        self.assertEqual(doc["i18n"]["kk"]["title"], "[kk] Сила тока")
+        g = {"id": "g", "title": "Арал", "nodes": [{"id": "a", "label": "Уровень моря"}], "edges": []}
+        with mock.patch.object(translate, "translate_obj", side_effect=fake):
+            translate.translate_graph(g, ["en"])
+        self.assertEqual(g["i18n"]["en"], {"title": "[en] Арал", "labels": {"a": "[en] Уровень моря"}})
+        with mock.patch.object(translate, "translate_obj", return_value=None):
+            self.assertFalse(translate.translate_doc({"title": "x", "text": "y"}, ["kk"]), "без нейросети — оригинал")
+        self.assertEqual(translate.detect_lang("Қазақ хандығы"), "kk")
+        self.assertEqual(translate.detect_lang("Ohm's law"), "en")
+
+    def test_kazakh_prefers_multilingual_model_and_has_example(self):
+        import llm
+        llm._model_cache.clear()
+        with mock.patch("llm._request", return_value={"models": [{"name": "qwen3:4b"}, {"name": "gemma3:4b"}]}), mock.patch.object(llm, "WANTED_MODEL", ""):
+            self.assertEqual(llm.model(), "qwen3:4b")
+            self.assertEqual(llm.model_for("kk"), "gemma3:4b", "для казахского — мультиязычная модель")
+            self.assertEqual(llm.model_for("ru"), "qwen3:4b")
+        llm._model_cache.clear()
+        kk = i18n.apply([{"role": "system", "content": "Ты — Сова."}, {"role": "user", "content": "?"}], "kk")
+        self.assertTrue(kk[0]["content"].startswith("[Жауап тілі: қазақ тілі]"), "язык — в начале промпта")
+        self.assertIn("Мысал", kk[0]["content"], "и пример ответа Совы — в конце")
+
+
+class StudentFeedbackHttpTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import server
+        from teacher import Teacher
+        from works import WorksStore
+        cls.server = server
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.saved = (server.TEACHER, server.WORKS, server.IMPORTER, server.USER_GRAPHS)
+        server.TEACHER = Teacher(cls.tmp / "state.json")
+        server.WORKS = WorksStore(cls.tmp / "works.sqlite")
+        server.IMPORTER = importer.Importer(cls.tmp / "data", WEB, log=lambda *_: None)
+        server.USER_GRAPHS = cls.tmp / "graphs"
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), partial(server.Handler, directory=str(server.WEB)))
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.token = cls.post(cls, "/api/teacher/login", {"pin": "2026"})["token"]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.server.TEACHER, cls.server.WORKS, cls.server.IMPORTER, cls.server.USER_GRAPHS = cls.saved
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def post(self, path, body, token=None, method="POST"):
+        h = {"Content-Type": "application/json", **({"X-Teacher-Token": token} if token else {})}
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode() if body is not None else None, headers=h, method=method)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+
+    def test_student_sees_teacher_grade_and_comment(self):
+        work = {"name": "Айгерім", "topic": "Арал", "map": {"nodes": [{"id": "a", "label": "Вода"}], "edges": []}, "notes": ""}
+        mine = self.post("/api/student-works", work)
+        other = self.post("/api/student-works", {**work, "name": "Другой"})
+        self.assertTrue(mine["token"] and mine["token"] != other["token"])
+        st = self.post("/api/student-works/status", {"tokens": [mine["token"]]})["works"]
+        self.assertEqual((st[0]["reviewed"], st[0]["grade"], st[0]["comment"]), (False, "", ""), "ожидает проверки")
+        self.post(f"/api/teacher/works/{mine['id']}/review", {"comment": "Хорошо, добавь причину", "grade": "5"}, self.token)
+        st = self.post("/api/student-works/status", {"tokens": [mine["token"]]})["works"][0]
+        self.assertEqual((st["reviewed"], st["grade"], st["comment"]), (True, "5", "Хорошо, добавь причину"))
+        self.assertEqual(self.post("/api/student-works/status", {"tokens": ["чужой-ключ", str(other["id"])]})["works"], [],
+                         "по номеру или чужому ключу отзыв не виден")
+
+    def test_delete_endpoints_need_pin(self):
+        g = {"id": "my-graph", "title": "Моя схема", "grade": "8 класс", "nodes": [{"id": "a", "label": "А"}, {"id": "b", "label": "Б"}],
+             "edges": [{"from": "a", "to": "b", "sign": 1}]}
+        with mock.patch.object(self.server.TRANSLATOR, "submit"):  # перевод в фоне в этом тесте не нужен
+            self.post("/api/graphs", {"graph": g}, self.token)
+        saved = json.loads((self.server.USER_GRAPHS / "my-graph.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["grade"], 8, "класс схемы сохраняется числом")
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.post("/api/teacher/graphs/my-graph", None, method="DELETE")
+        self.assertEqual(e.exception.code, 403)
+        self.assertTrue(self.post("/api/teacher/graphs/my-graph", None, self.token, method="DELETE")["ok"])
+        self.assertFalse((self.server.USER_GRAPHS / "my-graph.json").exists())
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.post("/api/teacher/graphs/aral", None, self.token, method="DELETE")
+        self.assertEqual(e.exception.code, 404, "встроенную схему удалить нельзя")
+        self.server.IMPORTER._save_docs([{"id": "uZ-0", "grade": "8", "section": "Физика", "title": "§1", "text": "т" * 300, "subjectId": "physics", "imported": True}])
+        self.assertEqual(self.post("/api/teacher/library/uZ", None, self.token, method="DELETE")["removed"], ["uZ-0"])
+        self.assertEqual(self.server.IMPORTER.docs(), [])

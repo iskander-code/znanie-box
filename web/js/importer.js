@@ -1,7 +1,7 @@
 // Кабинет учителя → «Загрузка материалов»: учебники с компьютера и USB-флешки с ИИ-сортировкой.
 // На Коробке файлы уходят на сервер потоком (прогресс загрузки + прогресс чтения страниц по SSE).
 // Без Коробки небольшие TXT/MD разбираются прямо в браузере и сохраняются на этом устройстве.
-import { t as T } from './i18n.js';
+import { t as T, formatGrade, gradeNum, stripGrade } from './i18n.js';
 import { icon, subjectCover } from './illustrations.js';
 
 const SUBJECTS = ['history', 'physics', 'algebra', 'geometry', 'biology', 'chemistry', 'geography'];
@@ -48,7 +48,49 @@ export function importerTab() {
     <div id="imp-msg" role="status" class="muted small">${st.msg}</div>
     ${usbHTML()}
     <div id="imp-jobs" class="imp-jobs" aria-live="polite">${jobs.map(jobHTML).join('')}</div>
+  </section>
+  ${libraryListHTML()}`;
+}
+
+// ---------- загруженные материалы: список и удаление ----------
+const groupOf = (id) => String(id).replace(/-\d+$/, '');
+function libraryListHTML() {
+  const docs = ctx.S.texts.filter((d) => d.imported);
+  const groups = [...new Map(docs.map((d) => [groupOf(d.id), d])).keys()];
+  return `<section class="step imp-library" id="imp-library">
+    <h2>📚 ${T('imp.history')} <span class="count">${docs.length}</span></h2>
+    ${groups.length ? `<ul class="imp-lib">${groups.map((gid) => {
+      const items = docs.filter((d) => groupOf(d.id) === gid);
+      const d0 = items[0];
+      return `<li class="imp-lib-item">
+        <details><summary>${subjectCover(d0.subjectId, 28)} <strong>${ctx.esc(d0.section || d0.source || '')}</strong>
+          <span class="muted small">${ctx.esc(d0.subject)} · ${formatGrade(d0.grade)} · ${T('imp.paragraphs', { n: items.length })}</span></summary>
+          <ul>${items.map((d) => `<li><a href="#/library/${encodeURIComponent(d.id)}">${ctx.esc(d.title)}</a>
+            <button type="button" class="icon-btn" data-imp-del="${ctx.esc(d.id)}" title="${T('del.one')}" aria-label="${T('del.one')}: ${ctx.esc(d.title)}">🗑</button></li>`).join('')}</ul>
+        </details>
+        <button type="button" class="btn ghost small danger" data-imp-del="${ctx.esc(gid)}" data-name="${ctx.esc(d0.section || d0.source || '')}">🗑 ${T('del.material')}</button>
+      </li>`;
+    }).join('')}</ul>` : `<p class="muted">${T('imp.empty')}</p>`}
   </section>`;
+}
+
+async function removeMaterial(id, name) {
+  if (!confirm(T('del.confirm', { name }))) return;
+  const S = ctx.S;
+  const gone = (d) => d.id === id || groupOf(d.id) === id;
+  try {
+    if (S.server) {
+      const r = await fetch(`api/teacher/library/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Teacher-Token': S.auth || '' } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    } else {
+      const docs = JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]').filter((d) => !gone(d));
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(docs));
+    }
+    S.texts = S.texts.filter((d) => !(d.imported && gone(d)));
+    S.rebuildLibrary?.();
+    st.msg = `✓ ${T('del.done')}`;
+  } catch (e) { st.msg = `⚠ ${ctx.esc(e.message)}`; }
+  ctx.route();
 }
 
 function usbHTML() {
@@ -88,7 +130,7 @@ function jobHTML(j) {
     return `<article class="imp-card" data-job="${j.id}">${head}<p class="imp-status">${statusLine(j)}</p>
       ${j.status === 'error' ? `<button class="btn ghost small" data-imp="discard" data-id="${j.id}">${T('imp.discard')}</button>` : ''}</article>`;
   }
-  const e = (st.edits[j.id] ||= { subject: r.subject, grade: r.grade || 7, title: r.title, keep: r.topics.map((_, i) => i) });
+  const e = (st.edits[j.id] ||= { subject: r.subject, grade: gradeNum(r.grade) || 7, title: stripGrade(r.title), keep: r.topics.map((_, i) => i) });
   const by = r.by === 'online' ? T('imp.by.online', { model: ctx.esc(r.model || '') }) : r.by === 'local' ? T('imp.by.local', { model: ctx.esc(r.model || '') }) : T('imp.by.keywords');
   return `<article class="imp-card ready" data-job="${j.id}">
     ${head}
@@ -250,7 +292,7 @@ async function commit(id) {
     addToLibrary(added);
     st.jobs = st.jobs.filter((x) => x !== j);
     st.msg = `✓ ${T('imp.added', { n: added.length })}`;
-    redraw();
+    ctx.route();
     return;
   }
   try {
@@ -259,7 +301,7 @@ async function commit(id) {
     addToLibrary(await importedDocs(S));
   } catch (err) { st.msg = `⚠ ${ctx.esc(err.message)}`; }
   st.jobs = st.jobs.filter((x) => x.id !== id);
-  redraw();
+  ctx.route(); // обновить и карточки, и список «Загруженные материалы»
 }
 
 /** Новые темы сразу видны в «Библиотеке» и в поиске Совы на этом устройстве. */
@@ -290,6 +332,10 @@ document.addEventListener('change', (ev) => {
 document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.dataset?.impEdit === 'title') st.edits[el.dataset.id].title = el.value;
+});
+document.addEventListener('click', (ev) => {
+  const del = ev.target.closest('[data-imp-del]');
+  if (del) { ev.preventDefault(); removeMaterial(del.dataset.impDel, del.dataset.name || del.closest('li')?.querySelector('a')?.textContent || ''); }
 });
 document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-imp]');

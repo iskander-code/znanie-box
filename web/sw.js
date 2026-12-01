@@ -1,6 +1,6 @@
 // Офлайн-режим: после первого открытия сайт целиком хранится на устройстве
 // и работает без интернета. Список файлов проверяется тестом (tests/engine.test.mjs).
-const VERSION = 'znanie-v15';
+const VERSION = 'znanie-v17';
 // Опыты PhET (≈95 МБ) не скачиваются заранее: каждый сохраняется при первом открытии
 // или по кнопке «Сохранить все опыты». Их кэш не очищается при обновлении сайта.
 const PHET = 'znanie-phet';
@@ -24,6 +24,7 @@ const FILES = [
   'data/locales/kk.json',
   'data/locales/ru.json',
   'data/phet-i18n.json',
+  'data/phet-terms.json',
   'data/phet.json',
   'data/subject-keywords.json',
   'icon.svg',
@@ -31,6 +32,8 @@ const FILES = [
   'js/a11y.js',
   'js/app.js',
   'js/engine.js',
+  'js/feedback.js',
+  'js/focus.js',
   'js/discoveries.js',
   'js/graph-view.js',
   'js/i18n.js',
@@ -41,6 +44,7 @@ const FILES = [
   'js/doc-structure.js',
   'js/markdown.js',
   'js/online-browser.js',
+  'js/phet-i18n-bridge.js',
   'js/qr.js',
   'js/quickstart.js',
   'js/sandbox.js',
@@ -56,6 +60,30 @@ const FILES = [
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
+
+// ҚАЗ внутри опыта PhET: в офлайн-файлах нет казахских строк. Сразу после блока строк PhET вставляем набор «kk»:
+// термины из data/phet-terms.json, остальное — русские строки. Симулятор сам выбирает kk (?locale=kk),
+// а параметры адреса (без статистики, без внешних ссылок) сохраняются.
+let TERMS_KK = null;
+async function termsKK() {
+  if (TERMS_KK) return TERMS_KK;
+  const r = (await caches.match('data/phet-terms.json', { ignoreSearch: true })) || await fetch('data/phet-terms.json');
+  const t = (await r.json()).terms || {};
+  TERMS_KK = {};
+  for (const [en, [kk]] of Object.entries(t)) { TERMS_KK[en] = kk; if (!TERMS_KK[en.toLowerCase()]) TERMS_KK[en.toLowerCase()] = kk; }
+  return TERMS_KK;
+}
+async function withKazakh(res) {
+  try {
+    const html = await res.clone().text();
+    const i = html.indexOf('phet.chipper.strings');
+    const end = i >= 0 ? html.indexOf('</script>', i) : -1;
+    if (end < 0) return res;
+    const D = JSON.stringify(await termsKK());
+    const js = `<script>(function(){try{var D=${D};var S=window.phet&&phet.chipper&&phet.chipper.strings;if(!S||S.kk)return;var en=S.en||{},ru=S.ru||{},kk={},M=/[\u202a-\u202e]/g;for(var k in en){var v=en[k];if(typeof v!=='string'){kk[k]=v;continue;}var c=v.replace(M,'').trim();var t=D[c]||D[c.toLowerCase()];kk[k]=t?v.replace(c,t):(ru[k]!==undefined?ru[k]:v);}for(var r in ru){if(!(r in kk))kk[r]=ru[r];}S.kk=kk;phet.chipper.locale='kk';}catch(e){}})();</script>`;
+    return new Response(html.slice(0, end + 9) + js + html.slice(end + 9), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  } catch { return res; }
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -75,12 +103,14 @@ self.addEventListener('fetch', (event) => {
     // Опыт: сохранённая копия, иначе скачиваем и сохраняем. Большие файлы в фоне не перекачиваем.
     event.respondWith((async () => {
       const cache = await caches.open(PHET);
+      const kk = url.searchParams.get('locale') === 'kk';
       const cached = await cache.match(req, { ignoreSearch: true });
-      if (cached) return cached;
+      if (cached) return kk ? withKazakh(cached) : cached;
       try {
-        const res = await fetch(req);
-        if (res.ok) cache.put(req, res.clone());
-        return res;
+        const base = url.origin + url.pathname; // без параметров: один файл на все языки
+        const res = await fetch(base, { credentials: 'same-origin' });
+        if (res.ok) cache.put(base, res.clone());
+        return kk && res.ok ? withKazakh(res) : res;
       } catch {
         return new Response('<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;padding:24px">Этот опыт ещё не сохранён на устройстве. Открой его один раз, когда будет интернет или подключение к Коробке.</body>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       }

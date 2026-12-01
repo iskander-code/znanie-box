@@ -3,7 +3,7 @@
 // Ollama должна разрешать запросы с адреса сайта: переменная OLLAMA_ORIGINS (см. README).
 
 const OLLAMA = 'http://localhost:11434';
-const PREFERRED = ['qwen3.5:4b', 'qwen3:4b', 'qwen2.5:3b', 'gemma3:4b', 'gemma3:1b'];
+const PREFERRED = ['qwen3.5:4b', 'qwen3:4b', 'qwen2.5:3b', 'gemma3:4b', 'llama3.2:3b', 'gemma3:1b'];
 // У «думающих» моделей отключаем размышления: иначе ответ идёт минутами.
 const THINKING = /^(qwen3|deepseek-r1|magistral)/;
 

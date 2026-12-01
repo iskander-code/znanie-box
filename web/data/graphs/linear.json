@@ -79,5 +79,36 @@
   "questions": [
     "Нарисуй в тетради прямые y = x + 1 и y = x + 3. Где у них нуль функции? Совпадает ли это со схемой?",
     "Что произойдёт с нулём функции при росте b, если k < 0? Почему схема подписана «при k > 0»?"
-  ]
+  ],
+  "source_lang": "ru",
+  "i18n": {
+    "kk": {
+      "title": "Сызықтық функция y = kx + b",
+      "labels": {
+        "k": "k коэффициенті (k > 0 болғанда)",
+        "b": "b саны",
+        "angle": "Түзудің Ox осіне көлбеу бұрышы",
+        "yint": "Oy осімен қиылысу нүктесі",
+        "zero": "Функцияның нөлі x = −b/k"
+      },
+      "scenarios": [
+        "b-ны арттырды",
+        "k-ны арттырды"
+      ]
+    },
+    "en": {
+      "title": "Linear function y = kx + b",
+      "labels": {
+        "k": "Coefficient k (for k > 0)",
+        "b": "Number b",
+        "angle": "Angle of the line to the Ox axis",
+        "yint": "Intersection with the Oy axis",
+        "zero": "Zero of the function x = −b/k"
+      },
+      "scenarios": [
+        "b was increased",
+        "k was increased"
+      ]
+    }
+  }
 }

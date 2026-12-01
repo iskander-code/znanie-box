@@ -158,13 +158,43 @@ const DIRECTIVE = {
   en: 'LANGUAGE: Write every answer only in English. Ignore any earlier instruction to answer in Russian. Schema node names must be in English too; quotes from the source text stay verbatim in the original language.',
 };
 const REMINDER = { kk: 'Жауапты тек қазақ тілінде жаз.', en: 'Answer in English only.' };
+const EXAMPLE = {
+  kk: 'Мысал — Үкі былай жауап береді: «Жақсы сұрақ! Мәтінде су деңгейінің неге төмендегені айтылған. Қай сөздер себепті көрсетеді деп ойлайсың?»',
+  en: 'Example — the Owl answers like this: "Good question! The text explains why the water level dropped. Which words do you think point to the cause?"',
+};
+const HEAD = { kk: '[Жауап тілі: қазақ тілі]', en: '[Answer language: English]' };
 
 export function withLang(messages, id = lang) {
   if (id === 'ru' || !messages?.length || String(messages[0].content || '').includes(DIRECTIVE[id])) return messages;
   const msgs = messages.map((m) => ({ ...m }));
-  if (msgs[0].role === 'system') msgs[0].content = `${msgs[0].content}\n\n${DIRECTIVE[id]}`;
-  else msgs.unshift({ role: 'system', content: DIRECTIVE[id] });
+  if (msgs[0].role === 'system') msgs[0].content = `${HEAD[id]}\n${msgs[0].content}\n\n${DIRECTIVE[id]}\n${EXAMPLE[id]}`;
+  else msgs.unshift({ role: 'system', content: `${DIRECTIVE[id]}\n${EXAMPLE[id]}` });
   const last = msgs[msgs.length - 1];
   if (last.role === 'user') last.content = `${last.content}\n\n(${REMINDER[id]})`;
   return msgs;
+}
+
+// ---------- класс: «8 класс» / «8-сынып» / «Grade 8» без дублей ----------
+const GRADE_WORDS = /\s*(?:\d{1,2}\s*-?\s*(?:й|ый|ой)?\s*(?:класс[а-я]*|кл\.?|сынып[а-я]*)|(?:класс|сынып|grade)\s*\d{1,2}|grade)\.?/giu;
+
+/** Номер класса из «8», 8, «8 класс», «8-сынып», «Grade 8» → 8 (или null). */
+export function gradeNum(g) {
+  const m = String(g ?? '').match(/\d{1,2}/);
+  const n = m ? Number(m[0]) : NaN;
+  return n >= 1 && n <= 11 ? n : null;
+}
+
+/** Класс на текущем языке; short — сокращённо для чипов. */
+export function formatGrade(g, lang = getLang(), short = false) {
+  const n = gradeNum(g);
+  if (!n) return '';
+  if (lang === 'kk') return short ? `${n}-сын.` : `${n}-сынып`;
+  if (lang === 'en') return short ? `Gr. ${n}` : `Grade ${n}`;
+  return short ? `${n} кл.` : `${n} класс`;
+}
+
+/** Убирает из названия упоминание класса («Физика 8 класс» → «Физика»), чтобы рядом не было «8 класс 8 класс». */
+export function stripGrade(text) {
+  const out = String(text ?? '').replace(GRADE_WORDS, ' ').replace(/\s{2,}/g, ' ').replace(/[\s·,–-]+$/u, '').trim();
+  return out || String(text ?? '').trim();
 }

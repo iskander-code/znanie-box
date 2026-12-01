@@ -32,6 +32,14 @@ DIRECTIVE = {
     "ru": "",
 }
 REMINDER = {"kk": "Жауапты тек қазақ тілінде жаз.", "en": "Answer in English only.", "ru": ""}
+# Короткий пример ответа Совы на нужном языке: маленькие модели (3–8 млрд параметров) иначе сбиваются
+# на русский, когда фрагменты из библиотеки — на русском.
+EXAMPLE = {
+    "kk": "Мысал — Үкі былай жауап береді: «Жақсы сұрақ! Мәтінде су деңгейінің неге төмендегені айтылған. Қай сөздер себепті көрсетеді деп ойлайсың?»",
+    "en": 'Example — the Owl answers like this: "Good question! The text explains why the water level dropped. Which words do you think point to the cause?"',
+    "ru": "",
+}
+HEAD = {"kk": "[Жауап тілі: қазақ тілі]", "en": "[Answer language: English]", "ru": ""}
 
 
 def norm(value) -> str:
@@ -57,10 +65,11 @@ def apply(messages: list[dict], lang: str | None = None) -> list[dict]:
     if DIRECTIVE[lang] in str(messages[0].get("content", "")):
         return messages  # указание уже добавлено (запасной путь онлайн → локальная модель)
     msgs = [dict(m) for m in messages]
+    # Язык — и в самом начале, и в конце системного промпта, с примером ответа Совы.
     if msgs[0].get("role") == "system":
-        msgs[0]["content"] = f"{msgs[0].get('content', '')}\n\n{DIRECTIVE[lang]}"
+        msgs[0]["content"] = f"{HEAD[lang]}\n{msgs[0].get('content', '')}\n\n{DIRECTIVE[lang]}\n{EXAMPLE[lang]}"
     else:
-        msgs.insert(0, {"role": "system", "content": DIRECTIVE[lang]})
+        msgs.insert(0, {"role": "system", "content": f"{DIRECTIVE[lang]}\n{EXAMPLE[lang]}"})
     last = msgs[-1]
     if last.get("role") == "user":
         last["content"] = f"{last.get('content', '')}\n\n({REMINDER[lang]})"

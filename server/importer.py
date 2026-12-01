@@ -483,11 +483,7 @@ def classify(name: str, splitter_headings: list[str], first_pages: list[str], to
         subj = str(data.get("subject", "")).strip().lower()
         if subj not in SUBJECTS:
             continue
-        g = data.get("grade")
-        try:
-            g = int(g)
-        except (TypeError, ValueError):
-            g = None
+        g = normalize_grade(data.get("grade"))
         paras = {}
         for p in data.get("paragraphs") or []:
             try:
@@ -512,6 +508,23 @@ def local_terms(text: str, kw_stems: list[str], n: int = 4) -> list[str]:
 def summary_of(text: str) -> str:
     m = re.match(r"(.{40,260}?[.!?])(\s|$)", text)
     return (m.group(1) if m else text[:200]).strip()
+
+
+# ---------------------------------------------------------------- класс без дублей
+GRADE_WORDS = re.compile(r"\s*(?:\d{1,2}\s*-?\s*(?:й|ый|ой)?\s*(?:класс[а-я]*|кл\.?|сынып[а-я]*)|(?:класс|сынып|grade)\s*\d{1,2})\.?", re.I)
+
+
+def normalize_grade(value) -> int | None:
+    """«8», 8, «8 класс», «8-сынып», «Grade 8», «8 класс 8 класс» → 8."""
+    m = re.search(r"\d{1,2}", str(value or ""))
+    g = int(m.group(0)) if m else None
+    return g if g and 1 <= g <= 11 else None
+
+
+def strip_grade(text: str) -> str:
+    """«Физика 8 класс» → «Физика»: класс показывается отдельно, без «8 класс 8 класс»."""
+    out = re.sub(r"\s{2,}", " ", GRADE_WORDS.sub(" ", str(text or ""))).strip(" ·,–-")
+    return out or str(text or "").strip()
 
 
 # ---------------------------------------------------------------- USB-флешки
@@ -600,6 +613,7 @@ class Importer:
         self.q: queue.Queue = queue.Queue()
         self.version = 0
         self.changed = threading.Condition(self.lock)
+        self.migrate()
         threading.Thread(target=self._worker, daemon=True).start()
 
     # --- библиотека загруженных тем
@@ -614,6 +628,47 @@ class Importer:
         tmp = self.store.with_suffix(".tmp")
         tmp.write_text(json.dumps(docs, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.store)
+
+    def migrate(self) -> int:
+        """Чистит старые записи: класс — только число, из названия раздела убирается «8 класс» (было «8 класс 8 класс»)."""
+        docs = self.docs()
+        fixed = 0
+        for d in docs:
+            g = normalize_grade(d.get("grade"))
+            sec = strip_grade(d.get("section", ""))
+            new = {"grade": str(g) if g else d.get("grade", ""), "section": sec}
+            if any(d.get(k) != v for k, v in new.items()):
+                d.update(new)
+                fixed += 1
+        if fixed:
+            self._save_docs(docs)
+        return fixed
+
+    def update_doc(self, doc_id: str, fn) -> dict | None:
+        """Меняет одну тему функцией fn(doc) -> bool (например, дописывает перевод) и сохраняет."""
+        with self.lock:
+            docs = self.docs()
+            doc = next((d for d in docs if d["id"] == doc_id), None)
+            if doc is None:
+                return None
+        changed = fn(doc)  # перевод может идти долго — без блокировки
+        if changed:
+            with self.lock:
+                docs = self.docs()
+                for i, d in enumerate(docs):
+                    if d["id"] == doc_id:
+                        docs[i] = {**d, "i18n": doc.get("i18n", {}), "source_lang": doc.get("source_lang")}
+                self._save_docs(docs)
+        return doc
+
+    def remove(self, item_id: str) -> list[str]:
+        """Удаляет тему (u<задание>-<номер>) или весь загруженный материал (u<задание>). Возвращает удалённые id."""
+        item_id = str(item_id)
+        docs = self.docs()
+        gone = [d["id"] for d in docs if d["id"] == item_id or d["id"].startswith(item_id + "-")]
+        if gone:
+            self._save_docs([d for d in docs if d["id"] not in gone])
+        return gone
 
     # --- задания
     def _touch(self, job: dict, **kw):
@@ -772,10 +827,7 @@ class Importer:
             return {"added": 0, "lab": res["src"]}
         if subject not in SUBJECTS:
             raise ValueError("Неизвестный предмет")
-        try:
-            grade = int(grade)
-        except (TypeError, ValueError):
-            grade = None
+        grade = normalize_grade(grade)
         grade = grade if grade and 5 <= grade <= 11 else 7
         docs = self.docs()
         used = {d["id"] for d in docs}
@@ -786,7 +838,7 @@ class Importer:
             did = f"u{jid}-{i}"
             if did in used:
                 continue
-            added.append({"id": did, "grade": str(grade), "section": (title or res["title"])[:80], "title": t["title"][:120],
+            added.append({"id": did, "grade": str(grade), "section": strip_grade(title or res["title"])[:80], "title": t["title"][:120],
                           "text": t["text"], "summary": t.get("summary", ""), "terms": t.get("terms", []),
                           "subjectId": subject, "subject": SUBJECT_RU[subject], "imported": True, "source": job["name"]})
         self._save_docs(docs + added)

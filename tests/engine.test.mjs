@@ -340,3 +340,20 @@ test('графика лёгкая: иллюстрации и маскот Сов
   const size = readFileSync(new URL('../web/js/illustrations.js', import.meta.url)).length;
   assert.ok(size < 25 * 1024, `illustrations.js: ${size} байт`);
 });
+
+test('класс без дублей на трёх языках и Сова без нейросети по-казахски', async () => {
+  const { formatGrade, stripGrade, gradeNum } = await import('../web/js/i18n.js');
+  assert.equal(formatGrade('8 класс 8 класс', 'ru'), '8 класс');
+  assert.equal(formatGrade(8, 'kk'), '8-сынып');
+  assert.equal(formatGrade('8', 'en'), 'Grade 8');
+  assert.equal(formatGrade('', 'ru'), '');
+  assert.equal(gradeNum('Grade 11'), 11);
+  assert.equal(stripGrade('Физика 8 класс'), 'Физика');
+  assert.equal(stripGrade('Тарих 7-сынып'), 'Тарих');
+  const { checkPredictionText } = await import('../web/js/tutor-local.js');
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  const g = { nodes: [{ id: 'w', label: 'Уровень воды' }, { id: 'f', label: 'Рыба' }], edges: [] };
+  const ru = checkPredictionText('уровень воды упадёт', g, { w: -1, f: -0.5 }, {});
+  assert.match(ru, /Верно!/);
+  assert.match(ru, /Ты не упомянул/);
+});

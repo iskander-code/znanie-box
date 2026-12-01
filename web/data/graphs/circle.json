@@ -92,5 +92,38 @@
   "questions": [
     "Во сколько раз увеличится площадь круга, если радиус увеличить в 2 раза? А длина окружности?",
     "Почему на схеме связь «радиус → площадь» сильнее, чем «радиус → длина»?"
-  ]
+  ],
+  "source_lang": "ru",
+  "i18n": {
+    "kk": {
+      "title": "Радиус, шеңбер ұзындығы және дөңгелек ауданы",
+      "labels": {
+        "R": "Радиус",
+        "C": "Шеңбер ұзындығы",
+        "S": "Дөңгелек ауданы",
+        "angle": "Центрлік бұрыш",
+        "arc": "Доға ұзындығы",
+        "sector": "Сектор ауданы"
+      },
+      "scenarios": [
+        "Радиусты арттырды",
+        "Центрлік бұрышты азайтты"
+      ]
+    },
+    "en": {
+      "title": "Radius, circumference and area of a circle",
+      "labels": {
+        "R": "Radius",
+        "C": "Circumference",
+        "S": "Area of the circle",
+        "angle": "Central angle",
+        "arc": "Arc length",
+        "sector": "Sector area"
+      },
+      "scenarios": [
+        "The radius was increased",
+        "The central angle was decreased"
+      ]
+    }
+  }
 }

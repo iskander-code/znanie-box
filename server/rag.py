@@ -90,6 +90,30 @@ class Library:
             self.idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5)) for t, c in self.df.items()}
             self.unknown_idf = 1.5 * math.log(1 + (n + 0.5) / 0.5)
 
+    def remove_docs(self, ids) -> int:
+        """Убирает темы из поиска (учитель удалил загруженный материал). Веса слов пересчитываются."""
+        ids = [i for i in ids if i in self.by_id]
+        if not ids:
+            return 0
+        with self.lock:
+            q = ",".join("?" * len(ids))
+            for (stems,) in self.db.execute(f"SELECT stems FROM chunks WHERE doc IN ({q})", ids).fetchall():
+                for t in set(stems.split()):
+                    self.df[t] -= 1
+                    if self.df[t] <= 0:
+                        del self.df[t]
+                self.n -= 1
+            self.db.execute(f"DELETE FROM chunks WHERE doc IN ({q})", ids)
+            self.db.commit()
+            gone = set(ids)
+            self.docs = [d for d in self.docs if d["id"] not in gone]
+            for i in ids:
+                self.by_id.pop(i, None)
+            n = max(self.n, 1)
+            self.idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5)) for t, c in self.df.items()}
+            self.unknown_idf = 1.5 * math.log(1 + (n + 0.5) / 0.5)
+        return len(ids)
+
     def search(self, query: str, k: int = 4) -> list[dict]:
         q = list(dict.fromkeys(tokens(query)))
         if not q:

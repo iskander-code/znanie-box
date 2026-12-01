@@ -737,3 +737,102 @@ span.bad { color: var(--neg); }
 .net-qr .qr-box svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
 .net-qr form { display: grid; gap: 8px; max-width: 360px; }
 @media (max-width: 640px) { .net-qr { grid-template-columns: 1fr; } }
+
+/* ======================================================================
+   Шапка в две полосы: сверху бренд и инструменты, снизу навигация в одну линию.
+   Ничего не наезжает друг на друга ни на одном языке: навигация прокручивается по горизонтали.
+   ====================================================================== */
+.top { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "brand tools" "nav nav"; height: auto; padding: 0 16px; column-gap: 12px; align-items: center; }
+.top .brand { grid-area: brand; min-height: 56px; }
+.top .brand-text { display: inline; }
+.top-right { grid-area: tools; justify-self: end; min-width: 0; gap: 8px; }
+.top .qs-btn { margin: 0; }
+.top .qs-btn span { display: inline; }
+.top .nav { grid-area: nav; display: flex; flex: none; justify-content: flex-start; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -16px; padding: 6px 16px 8px; border-top: 1px solid var(--line); scroll-padding-inline: 16px; }
+.top .nav::-webkit-scrollbar { display: none; }
+.top .nav a { flex: none; padding: 6px 14px; font-size: .95rem; border-radius: 999px; }
+.top .nav a:first-child { margin-left: auto; }
+.top .nav a:last-child { margin-right: auto; }
+.top .nav a.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.top .nav a.active:hover { background: var(--accent); }
+.top .status { max-width: 260px; }
+.status-pop { top: 58px; }
+.fs-btn { font: inherit; font-weight: 700; min-height: 36px; min-width: 40px; padding: 0 8px; border-radius: 10px; border: var(--border) solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; display: inline-flex; align-items: baseline; justify-content: center; gap: 1px; flex: none; }
+.fs-btn span:first-child { font-size: 1.05rem; }
+.fs-btn span:last-child { font-size: .8rem; }
+.fs-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.fs-btn-drawer { justify-content: flex-start; }
+/* Размер шрифта: обычный → крупный → очень крупный (в теме для особых потребностей — от её базы) */
+:root[data-fs="l"]:not([data-theme="a11y"]) { font-size: 18px; }
+:root[data-fs="xl"]:not([data-theme="a11y"]) { font-size: 20px; }
+:root[data-fs="l"][data-theme="a11y"] { font-size: 21.6px; }
+:root[data-fs="xl"][data-theme="a11y"] { font-size: 24px; }
+
+/* ноутбуки: всё в одну строку инструментов, статус короче */
+@media (max-width: 1280px) { .top .status { max-width: 180px; } }
+@media (max-width: 1100px) { .top .status .st-long { display: none; } .top .status .st-short { display: inline; } }
+/* планшеты: навигация остаётся полосой с прокруткой, тема — в меню */
+@media (max-width: 1024px) {
+  .top .nav { display: flex; }
+  .top .theme-slot { display: none; }
+  .top .brand-text { display: none; }
+}
+@media (max-width: 1024px) and (min-width: 641px) { .top-right .burger { display: inline-block; } }
+/* телефоны: навигация — нижняя панель, язык и размер шрифта — в меню */
+@media (max-width: 640px) {
+  .top { grid-template-areas: "brand tools"; }
+  .top .nav { display: none; }
+  .top .brand { min-height: 56px; }
+  .top .fs-btn, .top .lang-slot { display: none; }
+}
+@media (max-width: 340px) { .top .qs-btn span { display: none; } }
+@media print { .top .nav { display: none !important; } }
+
+/* ---------- кабинет учителя: вкладки в одну линию (segmented navigation) ---------- */
+.segbar { position: relative; display: flex; align-items: center; margin: 4px 0 16px; background: var(--surface); border: var(--border) solid var(--line); border-radius: 999px; padding: 4px; box-shadow: var(--shadow); }
+.tabs.seg-tabs { display: flex; flex-wrap: nowrap; grid-template-columns: none; overflow-x: auto; scrollbar-width: none; gap: 4px; margin: 0; padding: 0; border: 0; background: none; flex: 1; min-width: 0; scroll-behavior: smooth; }
+.tabs.seg-tabs::-webkit-scrollbar { display: none; }
+.tabs.seg-tabs a { flex: none; white-space: nowrap; border-radius: 999px; padding: 8px 16px; transition: background-color .2s, color .2s; }
+.tabs.seg-tabs a.on { background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tabs.seg-tabs .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--qs); color: var(--qs-ink); font-size: .75rem; font-weight: 700; }
+.seg-arrow { flex: none; width: 34px; height: 34px; border-radius: 50%; border: var(--border) solid var(--line); background: var(--surface); color: var(--ink); font-size: 1.3rem; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.seg-arrow[hidden] { display: none; }
+.seg-arrow.prev { margin-right: 4px; }
+.seg-arrow.next { margin-left: 4px; }
+@media (max-width: 640px) { .tabs.seg-tabs { grid-template-columns: none; } .segbar { border-radius: var(--radius); } }
+
+/* ---------- отзыв учителя, фокус урока, удаление, языковой бейдж ---------- */
+.my-works summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.my-works .count, .focus-match .count, .focus-rest .count, .imp-library .count, .my-graphs .count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .78rem; font-weight: 700; }
+.fb-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.fb-card { border: var(--border) solid var(--line); border-left: 4px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--surface); display: grid; gap: 4px; animation: card-up .25s ease-out; }
+.fb-card.done { border-left-color: var(--pos); }
+.fb-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.fb-badge { font-size: .78rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.fb-badge.ok { background: color-mix(in srgb, var(--pos) 16%, transparent); color: var(--pos); }
+.fb-badge.wait { background: var(--warn-bg); color: var(--ink); }
+.fb-grade { margin: 4px 0 0; }
+.fb-grade b { font-size: 1.15rem; color: var(--accent); }
+.fb-comment { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; white-space: pre-wrap; }
+.btn.small { min-height: 34px; padding: 4px 12px; font-size: .9rem; }
+.focus-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; margin: 10px 0 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.focus-bar select { min-height: 38px; }
+.focus-ico { font-size: 1.2rem; }
+.focus-match { border: 2px solid var(--accent); border-radius: var(--radius); padding: 4px 16px 14px; margin-bottom: 14px; background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
+.focus-match h2 { font-size: 1.1rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.focus-label { color: var(--accent); }
+.focus-rest { margin: 6px 0 14px; }
+.focus-rest > summary { cursor: pointer; font-weight: 700; padding: 10px 0; display: flex; align-items: center; gap: 8px; }
+.focus-topics { columns: 2 280px; }
+.imp-lib { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.imp-lib-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.imp-lib-item details { flex: 1; min-width: 220px; }
+.imp-lib-item summary { cursor: pointer; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.imp-lib-item ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.imp-lib-item li { display: flex; align-items: center; gap: 6px; }
+.icon-btn { border: 0; background: none; cursor: pointer; font-size: 1rem; padding: 2px 6px; border-radius: 6px; min-height: 30px; }
+.icon-btn:hover, .btn.danger:hover { background: var(--bad-bg); }
+.btn.danger { color: var(--neg); }
+.lang-badge { display: inline-block; vertical-align: middle; font-size: .72rem; font-weight: 700; letter-spacing: .04em; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+h1 .btn.small { vertical-align: middle; font-size: .85rem; }
+.orig-text { margin-top: 10px; }

@@ -20,7 +20,9 @@ API_KEY = os.environ.get("OLLAMA_API_KEY", "").strip()
 BASE_URL = os.environ.get("ZNANIE_LLM_URL", "https://ollama.com" if API_KEY else "http://127.0.0.1:11434").rstrip("/")
 WANTED_MODEL = os.environ.get("ZNANIE_MODEL", "")
 # Если модель не задана — берём лучшую из установленных.
-PREFERRED = ["qwen3.5:4b", "qwen3:4b", "qwen2.5:3b", "gemma3:4b", "gemma3:1b"]
+PREFERRED = ["qwen3.5:4b", "qwen3:4b", "qwen2.5:3b", "gemma3:4b", "llama3.2:3b", "gemma3:1b"]
+# Для казахского языка — модели, которые увереннее всего пишут по-казахски (если установлены).
+MULTILINGUAL = {"kk": ["gemma3:4b", "qwen2.5:7b", "qwen2.5:3b", "llama3.2:3b", "gemma3:1b"]}
 # У «думающих» моделей отключаем размышления: иначе ответ идёт минутами.
 THINKING = ("qwen3", "deepseek-r1", "magistral")
 
@@ -50,10 +52,20 @@ def model() -> str | None:
     except (urllib.error.URLError, OSError, ValueError):
         _miss["t"] = time.monotonic()
         return None  # проверим снова через 20 с: Ollama могут запустить позже
+    _model_cache["names"] = names
     chosen = next((m for m in [WANTED_MODEL, *PREFERRED] if m and m in names), names[0] if names else None)
     if chosen:
         _model_cache["name"] = chosen
     return chosen
+
+
+def model_for(lang: str) -> str | None:
+    """Модель для языка ответа: для казахского — мультиязычная из установленных (если учитель не задал свою)."""
+    base = model()
+    if not base or WANTED_MODEL or lang not in MULTILINGUAL:
+        return base
+    names = _model_cache.get("names") or []
+    return next((m for m in MULTILINGUAL[lang] if m in names), base)
 
 
 def status() -> dict:
@@ -69,7 +81,7 @@ _device: dict[str, str] = {}
 
 
 def _payload(messages: list[dict], fmt: dict | None, temperature: float, max_tokens: int | None, stream: bool) -> dict:
-    m = model()
+    m = model_for(i18n.get())
     if not m:
         raise RuntimeError("Модель недоступна: запустите Ollama и скачайте модель (ollama pull qwen2.5:3b)")
     # keep_alive: модель не выгружается из памяти между уроками (иначе каждый вопрос после паузы ждёт 10–20 с загрузки);

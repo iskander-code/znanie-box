@@ -32,7 +32,8 @@ from works import WorksStore  # noqa: E402
 import tts  # noqa: E402
 from graphs import extract, idea_feedback, parse_scenario  # noqa: E402
 from rag import Library, is_relevant  # noqa: E402
-from importer import Importer, removable_roots, save_multipart, save_raw, scan_usb, usb_allowed  # noqa: E402
+from translate import Translator, translate_doc, translate_graph, detect_lang  # noqa: E402
+from importer import normalize_grade, Importer, removable_roots, save_multipart, save_raw, scan_usb, usb_allowed  # noqa: E402
 from teacher import Teacher, hash_pin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,7 +41,17 @@ WEB = ROOT / "web"
 USER_GRAPHS = ROOT / "data" / "user_graphs"
 LIB = Library(WEB / "data" / "library")
 # Учебники, загруженные учителем, хранятся в data/imported.json и сразу попадают в поиск Совы.
-IMPORTER = Importer(ROOT / "data", WEB, on_commit=LIB.add_docs)
+TRANSLATOR = Translator()
+
+
+def _after_commit(docs: list[dict]):
+    """Новые темы — сразу в поиск Совы, переводы на два других языка — в фоне."""
+    LIB.add_docs(docs)
+    for d in docs:
+        TRANSLATOR.submit(lambda did=d["id"]: IMPORTER.update_doc(did, translate_doc))
+
+
+IMPORTER = Importer(ROOT / "data", WEB, on_commit=_after_commit)
 LIB.add_docs(IMPORTER.docs())
 TEACHER = Teacher(ROOT / "data" / "state.json")
 CACHE = AnswerCache(ROOT / "data" / "cache.sqlite")
@@ -312,6 +323,27 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(graphs)
         return super().do_GET()
 
+    def do_DELETE(self):
+        """DELETE /api/teacher/library/<id> — загруженный материал или тема; DELETE /api/teacher/graphs/<id> — своя схема."""
+        path = self.path.split("?")[0]
+        if not self._teacher():
+            return self._denied()
+        m = re.fullmatch(r"/api/teacher/library/([\w-]+)", path)
+        if m:
+            gone = IMPORTER.remove(m.group(1))
+            LIB.remove_docs(gone)
+            if not gone:
+                return self._json({"error": "Материал не найден"}, HTTPStatus.NOT_FOUND)
+            return self._json({"ok": True, "removed": gone})
+        m = re.fullmatch(r"/api/teacher/graphs/([a-z0-9-]+)", path)
+        if m:
+            f = USER_GRAPHS / f"{m.group(1)}.json"
+            if not f.is_file():
+                return self._json({"error": "Схема не найдена (встроенные схемы удалить нельзя)"}, HTTPStatus.NOT_FOUND)
+            f.unlink()
+            return self._json({"ok": True})
+        return self._json({"error": "Не найдено"}, HTTPStatus.NOT_FOUND)
+
     def do_POST(self):
         path = self.path.split("?")[0]
         i18n.set_lang(self.headers.get("X-Lang"))
@@ -406,10 +438,15 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/student-works":
                 # Ученик сдаёт карту мыслей и заметки — без входа, только имя или ник и тема.
                 try:
-                    wid = WORKS.add(body.get("name", ""), body.get("topic", ""), body.get("map") or {}, body.get("notes", ""))
+                    wid, token = WORKS.add_with_token(body.get("name", ""), body.get("topic", ""), body.get("map") or {}, body.get("notes", ""))
                 except ValueError as e:
                     return self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
-                return self._json({"ok": True, "id": wid})
+                return self._json({"ok": True, "id": wid, "token": token})
+            if path == "/api/translate":
+                return self._translate_now(body)
+            if path == "/api/student-works/status":
+                # Ученик видит оценку и комментарий учителя только к своим работам — по секретным ключам.
+                return self._json({"works": WORKS.status(body.get("tokens") or [])})
             m = re.fullmatch(r"/api/teacher/works/(\d+)/(review|ai|delete)", path)
             if m:
                 if not self._teacher():
@@ -671,9 +708,41 @@ class Handler(SimpleHTTPRequestHandler):
         gid = re.sub(r"[^a-z0-9-]", "", str(g.get("id", "user-graph")).lower())[:40] or "user-graph"
         g["id"] = gid
         g["verified_by_teacher"] = True
+        if g.get("grade"):
+            g["grade"] = normalize_grade(g["grade"]) or g["grade"]  # «8 класс» → 8: без «8 класс 8 класс»
+        g.setdefault("source_lang", detect_lang(g.get("title", "") + " " + " ".join(n.get("label", "") for n in g["nodes"])))
         USER_GRAPHS.mkdir(parents=True, exist_ok=True)
-        (USER_GRAPHS / f"{gid}.json").write_text(json.dumps(g, ensure_ascii=False, indent=2), encoding="utf-8")
+        path = USER_GRAPHS / f"{gid}.json"
+        path.write_text(json.dumps(g, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        def bg(p=path):
+            if not p.exists():
+                return
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if translate_graph(data) and p.exists():
+                p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        TRANSLATOR.submit(bg)
         return self._json({"ok": True, "id": gid})
+
+    def _translate_now(self, body: dict):
+        """«Перевести сейчас»: тема, загруженная учителем, или своя схема — на выбранный язык."""
+        kind, item, lang = str(body.get("kind", "")), str(body.get("id", "")), i18n.norm(body.get("lang"))
+        if kind == "doc":
+            doc = IMPORTER.update_doc(item, lambda d: translate_doc(d, [lang]))
+            if doc is None:
+                return self._json({"error": "Материал не найден"}, HTTPStatus.NOT_FOUND)
+            tr = (doc.get("i18n") or {}).get(lang)
+        elif kind == "graph" and re.fullmatch(r"[a-z0-9-]+", item) and (USER_GRAPHS / f"{item}.json").is_file():
+            p = USER_GRAPHS / f"{item}.json"
+            g = json.loads(p.read_text(encoding="utf-8"))
+            if translate_graph(g, [lang]):
+                p.write_text(json.dumps(g, ensure_ascii=False, indent=2), encoding="utf-8")
+            tr = (g.get("i18n") or {}).get(lang)
+        else:
+            return self._json({"error": "Перевести можно только материалы и схемы учителя"}, HTTPStatus.BAD_REQUEST)
+        if not tr:
+            return self._json({"error": "Нет нейросети для перевода: запустите Ollama или задайте онлайн-ключ"}, HTTPStatus.SERVICE_UNAVAILABLE)
+        return self._json({"ok": True, "lang": lang, "i18n": tr})
 
 
 def main():

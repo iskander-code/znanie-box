@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 import threading
 import time
@@ -44,6 +45,9 @@ class WorksStore:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, created REAL NOT NULL, name TEXT NOT NULL, topic TEXT NOT NULL,
                 map TEXT NOT NULL, notes TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', grade TEXT NOT NULL DEFAULT '',
                 reviewed REAL)""")
+            cols = {r[1] for r in db.execute("PRAGMA table_info(works)")}
+            if "token" not in cols:  # старая база: ключ, по которому ученик видит отзыв на свою работу
+                db.execute("ALTER TABLE works ADD COLUMN token TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _db(self):
@@ -56,6 +60,10 @@ class WorksStore:
             db.close()
 
     def add(self, name: str, topic: str, map_: dict, notes: str) -> int:
+        return self.add_with_token(name, topic, map_, notes)[0]
+
+    def add_with_token(self, name: str, topic: str, map_: dict, notes: str) -> tuple[int, str]:
+        """Сохраняет работу и возвращает (номер, секретный ключ). Ключ знает только ученик-автор."""
         name = str(name).strip()[:40]
         topic = str(topic).strip()[:120]
         if not name or not topic:
@@ -63,10 +71,22 @@ class WorksStore:
         m = clean_map(map_)
         if not m["nodes"] and not str(notes).strip():
             raise ValueError("Карта и заметки пустые — добавь хотя бы одну идею")
+        token = secrets.token_urlsafe(12)
         with self.lock, self._db() as db:
-            cur = db.execute("INSERT INTO works (created, name, topic, map, notes) VALUES (?, ?, ?, ?, ?)",
-                             (time.time(), name, topic, json.dumps(m, ensure_ascii=False), str(notes)[:MAX_NOTES]))
-            return int(cur.lastrowid)
+            cur = db.execute("INSERT INTO works (created, name, topic, map, notes, token) VALUES (?, ?, ?, ?, ?, ?)",
+                             (time.time(), name, topic, json.dumps(m, ensure_ascii=False), str(notes)[:MAX_NOTES], token))
+            return int(cur.lastrowid), token
+
+    def status(self, tokens: list[str]) -> list[dict]:
+        """Отзыв учителя для ученика: только по секретным ключам его работ (чужие отзывы не видны)."""
+        tokens = [str(t) for t in tokens if t][:50]
+        if not tokens:
+            return []
+        with self._db() as db:
+            q = ",".join("?" * len(tokens))
+            rows = db.execute(f"SELECT token, created, topic, comment, grade, reviewed FROM works WHERE token IN ({q}) AND token != ''", tokens).fetchall()
+        return [{"token": r["token"], "created": r["created"], "topic": r["topic"], "reviewed": bool(r["reviewed"]),
+                 "grade": r["grade"] if r["reviewed"] else "", "comment": r["comment"] if r["reviewed"] else ""} for r in rows]
 
     def list(self) -> list[dict]:
         with self.lock, self._db() as db:
