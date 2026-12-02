@@ -38,7 +38,9 @@ from teacher import Teacher, hash_pin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
-USER_GRAPHS = ROOT / "data" / "user_graphs"
+# Папка данных Коробки; ZNANIE_DATA — другая папка (например, для записи демо-видео, чтобы не трогать данные школы).
+DATA = Path(os.environ.get("ZNANIE_DATA") or ROOT / "data")
+USER_GRAPHS = DATA / "user_graphs"
 LIB = Library(WEB / "data" / "library")
 # Учебники, загруженные учителем, хранятся в data/imported.json и сразу попадают в поиск Совы.
 TRANSLATOR = Translator()
@@ -51,11 +53,11 @@ def _after_commit(docs: list[dict]):
         TRANSLATOR.submit(lambda did=d["id"]: IMPORTER.update_doc(did, translate_doc))
 
 
-IMPORTER = Importer(ROOT / "data", WEB, on_commit=_after_commit)
+IMPORTER = Importer(DATA, WEB, on_commit=_after_commit)
 LIB.add_docs(IMPORTER.docs())
-TEACHER = Teacher(ROOT / "data" / "state.json")
-CACHE = AnswerCache(ROOT / "data" / "cache.sqlite")
-WORKS = WorksStore(ROOT / "data" / "works.sqlite")
+TEACHER = Teacher(DATA / "state.json")
+CACHE = AnswerCache(DATA / "cache.sqlite")
+WORKS = WorksStore(DATA / "works.sqlite")
 MAX_BODY = 200_000
 EXAM_GENERAL = "Сейчас идёт контрольная: Сова помогает только подсказками по темам школьной библиотеки. Попробуй спросить про тему из учебника."
 

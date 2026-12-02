@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Кадры видео</title>
+<style>
+  :root { --bg: #F8FAFC; --ink: #0F172A; --muted: #475569; --line: #CBD5E1; --accent: #0F766E; --soft: #E0F2EF; --qs: #F97316;
+    --owl-body: #8B5E3C; --owl-wing: #6F4A2E; --owl-belly: #F3DEC2; --owl-face: #FBEBD5; --owl-ink: #2B1B10; --owl-beak: #F59E0B; --owl-spark: #FACC15; --surface: #fff;
+    --subj-history: #B45309; --subj-physics: #2563EB; --subj-algebra: #7C3AED; --subj-geometry: #0E7490; --subj-biology: #15803D; --subj-chemistry: #C026D3; --subj-geography: #0F766E; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: "Segoe UI", system-ui, sans-serif; }
+  .slide { position: absolute; inset: 0; padding: 90px 120px; display: flex; flex-direction: column; justify-content: center; gap: 36px; }
+  h1 { font-size: 92px; margin: 0; line-height: 1.05; }
+  h2 { font-size: 64px; margin: 0; color: var(--accent); }
+  p, li { font-size: 36px; line-height: 1.4; margin: 0; }
+  .muted { color: var(--muted); }
+  .hero { background: linear-gradient(135deg, #0F2F2B, #10454A 60%, #1F6F5C); color: #fff; }
+  .hero h1 { color: #fff; }
+  .hero .sub { font-size: 44px; color: #D1FAE5; max-width: 1100px; }
+  .row { display: flex; gap: 40px; align-items: center; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; }
+  .card { background: #fff; border: 2px solid var(--line); border-radius: 28px; padding: 40px; display: grid; gap: 18px; align-content: start; box-shadow: 0 8px 30px rgba(15,23,42,.06); }
+  .card .ic { font-size: 72px; line-height: 1; }
+  .card h3 { font-size: 40px; margin: 0; }
+  .card p { font-size: 30px; color: var(--muted); }
+  .banner { background: var(--accent); color: #fff; border-radius: 22px; padding: 26px 36px; font-size: 34px; font-weight: 600; }
+  .chip { display: inline-block; background: var(--soft); color: var(--accent); border-radius: 999px; padding: 10px 26px; font-size: 30px; font-weight: 700; }
+  .step-badge { display: inline-flex; align-items: center; gap: 18px; font-size: 34px; font-weight: 700; color: var(--qs); text-transform: uppercase; letter-spacing: .05em; }
+  /* схема коробки */
+  .flow { display: flex; align-items: center; justify-content: center; gap: 40px; margin-top: 20px; }
+  .flow .node { background: #fff; border: 3px solid var(--line); border-radius: 30px; padding: 36px 40px; text-align: center; width: 380px; }
+  .flow .node .big { font-size: 96px; }
+  .flow .node b { display: block; font-size: 36px; margin-top: 10px; }
+  .flow .node span { font-size: 26px; color: var(--muted); }
+  .flow .arrow { font-size: 80px; color: var(--accent); }
+  /* консоль */
+  .console { background: #0C0C0C; color: #CCCCCC; font-family: "Cascadia Mono", Consolas, monospace; font-size: 27px; line-height: 1.32; border-radius: 16px; padding: 0; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); border: 1px solid #333; }
+  .console .bar { background: #1F1F1F; color: #ddd; font-family: "Segoe UI", sans-serif; font-size: 24px; padding: 14px 22px; display: flex; gap: 16px; align-items: center; }
+  .console .bar i { width: 18px; height: 18px; border-radius: 50%; background: #444; display: inline-block; }
+  .console pre { margin: 0; padding: 26px 32px; white-space: pre; font: inherit; }
+  .ok { color: #16C60C; } .warn { color: #F9F1A5; } .hl { color: #61D6D6; } .ask { color: #F2A65A; } .dim { color: #888; }
+  .qr-img svg { display: block; width: 330px; height: 330px; margin: 10px 0 14px; background: #fff; }
+  .qr-txt { font-family: "Cascadia Mono", Consolas, monospace; line-height: 1; font-size: 17px; letter-spacing: 0; color: #fff; }
+  .two { display: grid; grid-template-columns: 1.5fr 1fr; gap: 60px; align-items: center; }
+  .two .console { font-size: 25px; }
+  .note { font-size: 30px; color: var(--muted); }
+  /* папка */
+  .explorer { background: #fff; border-radius: 18px; border: 2px solid var(--line); box-shadow: 0 16px 50px rgba(15,23,42,.12); overflow: hidden; }
+  .explorer .addr { background: #F1F5F9; padding: 18px 26px; font-size: 26px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .explorer ul { list-style: none; margin: 0; padding: 14px 0; }
+  .explorer li { display: flex; gap: 20px; align-items: center; font-size: 30px; padding: 12px 30px; }
+  .explorer li.pick { background: #FFEDD5; outline: 3px solid var(--qs); outline-offset: -3px; font-weight: 700; }
+  .explorer li .t { margin-left: auto; color: var(--muted); font-size: 24px; font-weight: 400; }
+  .cursor { position: absolute; font-size: 60px; }
+  /* параметры windows (схема) */
+  .settings { background: #F3F3F3; border-radius: 18px; border: 1px solid #D0D0D0; overflow: hidden; box-shadow: 0 16px 50px rgba(15,23,42,.14); font-family: "Segoe UI", sans-serif; }
+  .settings .top { background: #fff; padding: 18px 28px; font-size: 26px; border-bottom: 1px solid #E5E5E5; }
+  .settings .body { display: grid; grid-template-columns: 360px 1fr; min-height: 560px; }
+  .settings nav { background: #F3F3F3; padding: 20px; display: grid; gap: 6px; align-content: start; font-size: 26px; }
+  .settings nav div { padding: 12px 18px; border-radius: 8px; }
+  .settings nav .on { background: #E5E5E5; font-weight: 600; }
+  .settings main { background: #FAFAFA; padding: 34px 40px; display: grid; gap: 22px; align-content: start; }
+  .settings .crumb { font-size: 38px; font-weight: 600; }
+  .settings .tile { background: #fff; border: 1px solid #E5E5E5; border-radius: 10px; padding: 26px 30px; display: flex; justify-content: space-between; align-items: center; font-size: 28px; }
+  .toggle { width: 90px; height: 46px; border-radius: 999px; background: #005FB8; position: relative; }
+  .toggle::after { content: ''; position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 50%; background: #fff; }
+  .tile.hl2 { outline: 4px solid var(--qs); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px; }
+  .stats div { background: #fff; border: 2px solid var(--line); border-radius: 26px; padding: 34px; text-align: center; }
+  .stats b { display: block; font-size: 96px; color: var(--accent); line-height: 1.05; }
+  .stats span { font-size: 28px; color: var(--muted); }
+  .qrbox { background: #fff; border-radius: 28px; padding: 30px; display: grid; justify-items: center; gap: 12px; color: var(--ink); }
+  .qrbox svg { width: 360px; height: 360px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import { owl, icon, subjectCover } from '../../web/js/illustrations.js';
+import { qrMatrix, qrSVG } from '../../web/js/qr.js';
+
+const slide = new URLSearchParams(location.search).get('slide') || 'title';
+const HOTSPOT = 'http://192.168.137.1:8000/'; // адрес ноутбука в «Мобильном хот-споте» Windows
+const DEMO = 'https://iskander-code.github.io/znanie-box/';
+
+/** QR-код символами консоли — как печатает лаунчер (server/qr.py). */
+function consoleQR(text) {
+  const m = qrMatrix(text); const n = m.length; const mg = 2; const size = n + mg * 2;
+  const dark = (x, y) => { x -= mg; y -= mg; return x >= 0 && y >= 0 && x < n && y < n && m[y][x]; };
+  const lines = [];
+  for (let y = 0; y < size; y += 2) {
+    let row = '';
+    for (let x = 0; x < size; x++) { const t = !dark(x, y); const b = !dark(x, y + 1); row += t && b ? '█' : t ? '▀' : b ? '▄' : ' '; }
+    lines.push(row);
+  }
+  return lines.join('\n');
+}
+const term = (title, body) => `<div class="console"><div class="bar"><i></i><i></i><i></i> ${title}</div><pre>${body}</pre></div>`;
+const BANNER = `╔══════════════════════════════════════════════════════════╗
+║  ЗНАНИЕ В КОРОБКЕ — установка и запуск                   ║
+╚══════════════════════════════════════════════════════════╝`;
+const CHECKS = `[Шаг 1/5] Проверяю Python…
+   <span class="ok">✓ Python 3.12.7</span>
+[Шаг 2/5] Дополнительные библиотеки…
+   … pypdf: ставлю из папки wheels/ (без интернета)
+   <span class="ok">✓ pypdf: есть</span>
+[Шаг 3/5] Проверяю нейросеть (Ollama)…
+   … Запускаю Ollama…
+   <span class="ok">✓ qwen2.5:3b: модель готова</span>
+[Шаг 4/5] Определяю адрес в сети…
+[Шаг 5/5] Запускаю сервер…`;
+const step = (n, t) => `<div class="step-badge">${icon('rocket', 40)} Установка · шаг ${n}</div><h2>${t}</h2>`;
+
+const S = {
+  title: () => `<div class="slide hero"><div class="row" style="justify-content:space-between">
+      <div style="display:grid;gap:34px"><div class="chip" style="background:rgba(255,255,255,.15);color:#fff;width:max-content">ITFest 2026 · Human+AI · финал</div>
+      <h1>Знание в коробке</h1><p class="sub">ИИ-наставник и тренажёр мышления для сельской школы — без интернета</p>
+      <p style="font-size:38px;color:#A7F3D0">Команда <b>No Name</b></p></div>
+      <div>${owl('hint', 420)}</div></div></div>`,
+  problem: () => `<div class="slide"><h2>Проблема</h2><div class="cards">
+      <div class="card"><div class="ic">📶</div><h3>Нет связи — нет ИИ</h3><p>ИИ-сервисы для учёбы живут в облаке. В сельской школе интернет слабый или его нет.</p></div>
+      <div class="card"><div class="ic">📋</div><h3>Готовый ответ вместо мысли</h3><p>Там, где ИИ есть, ученик получает готовый ответ и переписывает его.</p></div>
+      <div class="card"><div class="ic">🔗</div><h3>Факты без связей</h3><p>Учебник почти не тренирует главное — понимать причины и последствия.</p></div></div>
+      <div class="banner">Цифровое неравенство: у городского ученика есть ИИ-наставник, у сельского — нет.</div></div>`,
+  box: () => `<div class="slide"><h2>Решение — «коробка»</h2>
+      <div class="flow"><div class="node"><div class="big">💻</div><b>Ноутбук учителя</b><span>это и есть Коробка</span></div><div class="arrow">→</div>
+      <div class="node"><div class="big">📡</div><b>Раздача сети</b><span>интернет не нужен</span></div><div class="arrow">→</div>
+      <div class="node"><div class="big">📱</div><b>Телефоны класса</b><span>по QR-коду</span></div></div>
+      <div class="row" style="justify-content:center;gap:24px;flex-wrap:wrap">
+      ${['700 тем · 7 предметов', 'Сова-наставник', '«Что будет, если…»', '36 лабораторий', 'ҚАЗ · РУС · ENG'].map((x) => `<span class="chip">${x}</span>`).join('')}</div></div>`,
+  need: () => `<div class="slide">${step(0, 'Что нужно для установки')}
+      <div class="cards">
+      <div class="card"><div class="ic">💻</div><h3>Ноутбук или мини-ПК</h3><p>Windows, Linux, macOS или Raspberry Pi. Для нейросети — от 8 ГБ памяти.</p></div>
+      <div class="card"><div class="ic">💾</div><h3>Папка проекта</h3><p>С флешки или архив с GitHub. Python поставится сам, если его нет.</p></div>
+      <div class="card"><div class="ic">🔌</div><h3>Розетка</h3><p>Интернет не нужен. Нейросеть Ollama — по желанию.</p></div></div></div>`,
+  folder: () => `<div class="slide">${step(1, 'Скопируйте папку и запустите установщик')}
+      <div class="explorer"><div class="addr">📁 Этот компьютер › Документы › znanie-box</div><ul>
+      ${[['📁', 'data', 'Папка'], ['📁', 'server', 'Папка'], ['📁', 'web', 'Папка'], ['📁', 'scripts', 'Папка'], ['⚙️', 'Установить_и_запустить.bat', 'Двойной щелчок', 1],
+         ['📜', 'install_and_run.sh', 'Linux / macOS / Raspberry Pi'], ['📄', 'README.md', 'Инструкция']]
+        .map(([i, n, t, p]) => `<li class="${p ? 'pick' : ''}">${i} ${n}<span class="t">${t}</span></li>`).join('')}</ul></div>
+      <p class="note">Флешка → скопировать папку на рабочий стол · или GitHub → Code → Download ZIP → распаковать</p></div>`,
+  'console-lang': () => `<div class="slide">${step(2, 'Выберите язык установки')}
+      ${term('Установить_и_запустить.bat', `
+  1) Қазақша    2) Русский    3) English
+  → <span class="ask">Тілді таңдаңыз / Выберите язык / Choose a language [2]:</span> 2
+
+${BANNER}`)}
+      <p class="note">Без ответа через 6 секунд установка продолжится на русском.</p></div>`,
+  'console-checks': () => `<div class="slide">${step(3, 'Проверки идут сами')}${term('Установить_и_запустить.bat', `${BANNER}\n\n${CHECKS}`)}
+      <p class="note">Нет модели — установщик предложит скачать qwen2.5:3b (≈2 ГБ). Без ответа через 12 с Коробка запускается без нейросети.</p></div>`,
+  'console-python': () => `<div class="slide">${step('—', 'Если на компьютере нет Python')}${term('Установить_и_запустить.bat', `
+ ==========================================================
+   ЗНАНИЕ В КОРОБКЕ  /  ҚОРАПТАҒЫ БІЛІМ  /  KNOWLEDGE IN A BOX
+   Установка и запуск в один клик
+ ==========================================================
+
+ Python не найден.  /  Python табылмады.  /  Python is not installed.
+
+ <span class="ask">Установить Python автоматически? Нужен интернет. / Орнату керек пе? / Install now? [Y/N]</span> Y
+ <span class="dim">winget install -e --id Python.Python.3.12 --scope user</span>
+
+ <span class="ok">Python установлен. Запустите этот файл ещё раз.</span>`)}</div>`,
+  'console-qr': () => `<div class="slide"><div class="two">${term('Установить_и_запустить.bat', `<span class="ok">ГОТОВО! Ученики наводят камеру на QR-код:</span>
+<span class="qr-img">${qrSVG(HOTSPOT, { size: 330, margin: 2, label: 'QR' })}</span>
+   С телефонов и планшетов: <span class="hl">${HOTSPOT}</span>
+   На этом компьютере: <span class="hl">http://localhost:8000</span>
+   PIN учителя: 2026 (смените в кабинете)
+   Чтобы остановить — закройте это окно или нажмите Ctrl+C.`)}
+      <div style="display:grid;gap:30px">${step(4, 'Готово: QR-код и браузер')}<p>Браузер открывается сам на странице «Как подключить».</p>
+      <p class="note">192.168.137.1 — адрес ноутбука в «Мобильном хот-споте» Windows.</p></div></div></div>`,
+  hotspot: () => `<div class="slide">${step(5, 'Включите «Мобильный хот-спот»')}
+      <div class="settings"><div class="top">⚙️ Параметры</div><div class="body">
+      <nav><div>🏠 Главная</div><div>🖥 Система</div><div class="on">🌐 Сеть и Интернет</div><div>🎨 Персонализация</div><div>👤 Учётные записи</div></nav>
+      <main><div class="crumb">Сеть и Интернет › Мобильный хот-спот</div>
+      <div class="tile hl2"><span><b>Мобильный хот-спот</b><br><span style="font-size:22px;color:#666">Разрешить другим устройствам подключаться</span></span><span class="toggle"></span></div>
+      <div class="tile"><span>Имя сети: <b>ZnanieBox</b><br>Пароль: <b>••••••••</b></span><span style="color:#005FB8">Изменить</span></div>
+      <div class="tile"><span>Подключено устройств: <b>до 8 одновременно</b> (ограничение Windows)</span><span style="font-size:24px;color:#666">Целый класс → роутер без интернета</span></div></main></div></div>
+      <p class="note">Схема экрана Windows 11. Интернет для раздачи не нужен. Python спросит доступ к сети — «Разрешить».</p></div>`,
+  'console-linux': () => `<div class="slide">${step('Linux', 'Linux, macOS и Raspberry Pi')}${term('Терминал', `<span class="ok">pi@znaniebox</span>:<span class="hl">~/znanie-box</span>$ sh install_and_run.sh
+ ==========================================================
+   ЗНАНИЕ В КОРОБКЕ  /  ҚОРАПТАҒЫ БІЛІМ  /  KNOWLEDGE IN A BOX
+ ==========================================================
+[Шаг 1/5] Проверяю Python…   <span class="ok">✓ Python 3.11</span>
+…
+<span class="ok">pi@znaniebox</span>:<span class="hl">~</span>$ nmcli device wifi hotspot ssid ZnanieBox password ВашПароль
+<span class="ok">Device 'wlan0' successfully activated.</span>`)}
+      <p class="note">Нет Python — скрипт предложит поставить его через apt или Homebrew.</p></div>`,
+  ai: () => `<div class="slide"><h2>Роль ИИ</h2><div class="cards" style="grid-template-columns:repeat(2,1fr)">
+      <div class="card"><div class="ic">👩‍🏫</div><h3>1. Подготовка знаний</h3><p>ИИ сортирует учебники по предмету и классу, строит схемы причин и следствий — каждая связь проверяется по цитате, учитель одобряет.</p></div>
+      <div class="card"><div class="ic">🦉</div><h3>2. Работа в классе</h3><p>Локальная нейросеть ведёт диалог по методу Сократа, проверяет прогнозы и разбирает работы. Последствия считает прозрачный алгоритм.</p></div></div>
+      <div class="banner">При разработке: Claude Code (Claude Opus 5.5) — код, тесты, тексты; каждое изменение проверено автотестами.</div></div>`,
+  mvp: () => `<div class="slide"><h2>Стадия: MVP — работает, демо открыто, код открыт</h2>
+      <div class="stats"><div><b>700</b><span>тем · 7 предметов</span></div><div><b>36</b><span>лабораторий</span></div><div><b>86</b><span>автотестов</span></div><div><b>3</b><span>языка: ҚАЗ · РУС · ENG</span></div></div>
+      <div class="banner">Следующий шаг — пилот в 2–3 сельских школах.</div></div>`,
+  outro: () => `<div class="slide hero"><div class="row" style="justify-content:space-between">
+      <div style="display:grid;gap:30px"><h1>Спасибо!</h1><p class="sub">Команда «No Name»</p>
+      <p style="font-size:38px">Искандер Кузьменко — капитан: концепция, организация<br>Жансая Наби — разработчик: проектирование, разработка</p></div>
+      <div class="qrbox">${qrSVG(DEMO, { size: 360, label: 'QR-код демо' })}<b style="font-size:28px">Попробуйте демо</b><span style="font-size:22px">iskander-code.github.io/znanie-box</span></div></div></div>`,
+};
+document.getElementById('root').innerHTML = (S[slide] || S.title)();
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

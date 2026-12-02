@@ -472,7 +472,7 @@ def classify(name: str, splitter_headings: list[str], first_pages: list[str], to
     if online.available():
         pid = (llm.provider() if llm.provider() != "local" else online.available()[0]["id"])
         attempts.append(("online", online.label(pid), lambda: "".join(online.stream(pid, messages))))
-    if llm.model():
+    if llm.model(wait=2):
         attempts.append(("local", llm.model(), lambda: llm.chat(messages[:1] + [{"role": "user", "content": user[:3000]}], fmt="json", max_tokens=900)))
     for by, model, call in attempts:
         try:

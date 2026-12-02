@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Запись видео</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// Собирает видео из кадров и озвучки: холст 1920×1080, 30 кадров/с, звук через WebAudio, запись MediaRecorder.
+// Время берётся от часов звука — картинка и голос не расходятся.
+const W = 1920, H = 1080, FPS = 30, FADE = 0.45;
+const cv = document.getElementById('c');
+const g = cv.getContext('2d');
+const status = (s) => { document.title = s; };
+
+function loadImg(src) { return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; }); }
+
+/** Субтитры: делим текст на фразы и распределяем по длине. */
+function chunks(text, dur) {
+  const parts = text.match(/[^.!?…]+[.!?…]+["»]?|[^.!?…]+$/g).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    if (p.length <= 95) { out.push(p); continue; }
+    const words = p.split(' '); let cur = '';
+    for (const w of words) { if ((cur + ' ' + w).length > 95) { out.push(cur.trim()); cur = ''; } cur += ' ' + w; }
+    if (cur.trim()) out.push(cur.trim());
+  }
+  const total = out.reduce((s, x) => s + x.length, 0);
+  let t = 0;
+  return out.map((x) => { const d = dur * x.length / total; const r = { from: t, to: t + d, text: x }; t += d; return r; });
+}
+
+function wrap(text, max) {
+  const words = text.split(' '); const lines = []; let cur = '';
+  for (const w of words) { const test = cur ? cur + ' ' + w : w; if (g.measureText(test).width > max && cur) { lines.push(cur); cur = w; } else cur = test; }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+function drawShot(s, k, alpha) {
+  g.globalAlpha = alpha;
+  if (s.phone) {
+    const grd = g.createLinearGradient(0, 0, W, H); grd.addColorStop(0, '#0F2F2B'); grd.addColorStop(1, '#1F6F5C');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+    const ph = 930, pw = ph * s.img.width / s.img.height, x = W - pw - 260, y = (H - ph) / 2 + (1 - k) * 20;
+    g.fillStyle = '#111'; roundRect(x - 22, y - 22, pw + 44, ph + 44, 60); g.fill();
+    g.save(); roundRect(x, y, pw, ph, 42); g.clip(); g.drawImage(s.img, x, y, pw, ph); g.restore();
+    g.fillStyle = '#fff'; g.font = '700 64px Segoe UI'; wrap(s.title || '', 760).forEach((l, i) => g.fillText(l, 200, 380 + i * 80));
+    g.fillStyle = '#A7F3D0'; g.font = '36px Segoe UI'; g.fillText('Обычный браузер телефона · без установки', 200, 560);
+  } else {
+    const z = 1 + 0.045 * k; // медленное приближение
+    const fx = s.focus?.[0] ?? 0.5, fy = s.focus?.[1] ?? 0.4;
+    const w = W * z, h = H * z;
+    g.drawImage(s.img, -(w - W) * fx, -(h - H) * fy, w, h);
+  }
+  g.globalAlpha = 1;
+}
+
+function overlay(s, local, chapterTitle) {
+  // плашка главы и заголовок сцены (для экранов приложения)
+  g.font = '600 30px Segoe UI';
+  const label = chapterTitle + (s.title && s.kind !== 'slide' ? ' · ' + s.title : '');
+  if (s.kind !== 'slide') { // у слайдов своя надпись шага — плашку не накладываем
+    const tw = g.measureText(label).width;
+    g.fillStyle = s.install ? 'rgba(249,115,22,.95)' : 'rgba(15,118,110,.93)';
+    roundRect(40, 36, tw + 56, 62, 31); g.fill();
+    g.fillStyle = '#fff'; g.fillText(label, 68, 78);
+  }
+  // субтитры
+  const cur = s.subs.find((c) => local >= c.from && local < c.to) || (local < s.dur ? s.subs[s.subs.length - 1] : null);
+  if (cur && local < s.speech + 0.2) {
+    g.font = '500 38px Segoe UI';
+    const lines = wrap(cur.text, 1500);
+    const lh = 50, bh = lines.length * lh + 34, by = H - bh - 46;
+    g.fillStyle = 'rgba(0,0,0,.72)'; roundRect((W - 1600) / 2, by, 1600, bh, 18); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center';
+    lines.forEach((l, i) => g.fillText(l, W / 2, by + 52 + i * lh));
+    g.textAlign = 'left';
+  }
+}
+
+function progress(t, total, scenes, chapters) {
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(0, H - 8, W, 8);
+  g.fillStyle = '#F97316'; g.fillRect(0, H - 8, W * Math.min(1, t / total), 8);
+}
+
+async function main() {
+  const name = new URLSearchParams(location.search).get('m');
+  const m = await (await fetch(name)).json();
+  const ac = new AudioContext({ sampleRate: 48000 });
+  let t = 0.6; // короткая пауза в начале
+  for (const s of m.scenes) {
+    s.img = await loadImg(s.png);
+    const buf = await ac.decodeAudioData(await (await fetch(s.wav)).arrayBuffer());
+    s.buf = buf; s.speech = buf.duration; s.dur = buf.duration + (s.pause ?? 0.9); s.start = t; t += s.dur;
+    s.subs = chunks(s.say, s.speech);
+    s.chapterTitle = m.chapters.find((c) => c.id === s.chapter)?.title || '';
+  }
+  const total = t + 0.8;
+  const dest = ac.createMediaStreamDestination();
+  const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  const type = types.find((x) => MediaRecorder.isTypeSupported(x));
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 128_000 });
+  const parts = [];
+  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  const done = new Promise((ok) => { rec.onstop = ok; });
+  await ac.resume();
+  const t0 = ac.currentTime + 0.3;
+  for (const s of m.scenes) { const src = ac.createBufferSource(); src.buffer = s.buf; src.connect(dest); src.start(t0 + s.start); }
+  rec.start(1000);
+  const frame = () => {
+    const now = ac.currentTime - t0;
+    const i = m.scenes.findIndex((s) => now >= s.start && now < s.start + s.dur);
+    const s = m.scenes[Math.max(0, i)];
+    const local = now - s.start;
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    drawShot(s, Math.min(1, Math.max(0, local / s.dur)), 1);
+    const next = m.scenes[i + 1];
+    if (next && s.start + s.dur - now < FADE) drawShot(next, 0, 1 - (s.start + s.dur - now) / FADE);
+    overlay(s, local, s.chapterTitle);
+    progress(Math.max(0, now), total);
+    status(`rec ${Math.round(Math.max(0, now))}/${Math.round(total)} c`);
+    if (now >= total) { clearInterval(timer); rec.stop(); }
+  };
+  const timer = setInterval(frame, 1000 / FPS);
+  await done;
+  const blob = new Blob(parts, { type });
+  status('upload');
+  await fetch(`/upload?ext=${type.includes('mp4') ? 'mp4' : 'webm'}`, { method: 'POST', body: blob });
+  status(`done ${type} ${Math.round(total)}s ${Math.round(blob.size / 1e6)}MB`);
+}
+main().catch((e) => status('error ' + e.message));
+</script>
+</body>
+</html>

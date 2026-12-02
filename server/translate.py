@@ -46,7 +46,7 @@ def translate_obj(obj: dict, lang: str) -> dict | None:
     if online.available():
         pid = llm.provider() if llm.provider() != "local" else online.available()[0]["id"]
         tries.append(lambda: "".join(online.stream(pid, messages)))
-    if llm.model():
+    if llm.model(wait=2):
         tries.append(lambda: llm.chat(messages, fmt="json", max_tokens=2500))
     for call in tries:
         try:

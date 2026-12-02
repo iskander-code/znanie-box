@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -40,13 +41,8 @@ def _request(path: str, payload: dict | None = None, timeout: float = 180) -> di
         return json.loads(resp.read().decode("utf-8"))
 
 
-def model() -> str | None:
-    """Имя доступной модели или None, если Ollama недоступна."""
-    if "name" in _model_cache:
-        return _model_cache["name"]
-    # Ollama не ответила недавно — не ждём снова: иначе /api/health тормозит и сайт не узнаёт свою Коробку.
-    if time.monotonic() - _miss.get("t", -1e9) < 20:
-        return None
+def _probe() -> str | None:
+    """Спрашивает Ollama, какие модели установлены. Медленно (до 1,5 с), если Ollama выключена."""
     try:
         names = [m["name"] for m in _request("/api/tags", timeout=1.5).get("models", [])]
     except (urllib.error.URLError, OSError, ValueError):
@@ -57,6 +53,35 @@ def model() -> str | None:
     if chosen:
         _model_cache["name"] = chosen
     return chosen
+
+
+_probing = threading.Lock()
+
+
+def model(wait: float = 0.3) -> str | None:
+    """Имя доступной модели или None, если Ollama недоступна.
+
+    Повторная проверка выключенной Ollama идёт в фоне: /api/health не ждёт её дольше wait секунд,
+    иначе сайт раз в 20 с ошибочно решал, что Коробки рядом нет («Демо-режим»).
+    """
+    if "name" in _model_cache:
+        return _model_cache["name"]
+    if time.monotonic() - _miss.get("t", -1e9) < 20:
+        return None
+    if not _probing.acquire(blocking=False):
+        return None  # проверка уже идёт
+
+    done = threading.Event()
+
+    def run():
+        try:
+            _probe()
+        finally:
+            _probing.release()
+            done.set()
+    threading.Thread(target=run, daemon=True).start()
+    done.wait(wait)
+    return _model_cache.get("name")
 
 
 def model_for(lang: str) -> str | None:
@@ -133,7 +158,7 @@ def warm_up(log=print):
     Если модель не задана явно (ZNANIE_MODEL) и работает без видеокарты, переключаемся на FAST_CPU:
     на процессоре она быстрее примерно в 2–2,5 раза.
     """
-    m = model()
+    m = model(wait=2)
     if not m or API_KEY:
         return
     try:

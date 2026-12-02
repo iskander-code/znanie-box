@@ -103,7 +103,7 @@
 "imp.title.field": "Title",
 "net.title": "How to connect the class",
 "net.win": "Windows laptop",
-"net.win.d": "Settings → Network & Internet → Mobile hotspot → On. Two clicks and phones can see the Box.",
+"net.win.d": "Settings → Network & Internet → Mobile hotspot → On. The Windows hotspot connects up to 8 devices; for a whole class connect the laptop to an inexpensive router — it needs no internet.",
 "net.pi": "Raspberry Pi box",
 "net.pi.d": "Copy the folder to the Raspberry Pi and run install_and_run.sh. Turn on network sharing with one command: nmcli device wifi hotspot ssid ZnanieBox password YourPassword — phones join it and scan the QR code.",
 "net.join": "Joining the network",
