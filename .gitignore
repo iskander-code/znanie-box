@@ -15,5 +15,6 @@ data/imported.tmp
 data/uploads/
 wheels/*.whl
 docs/video/build/
+docs/video/voice/
 docs/video/*.mp4
 docs/video/*.webm

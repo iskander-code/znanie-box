@@ -85,14 +85,40 @@ function progress(t, total, scenes, chapters) {
   g.fillStyle = '#F97316'; g.fillRect(0, H - 8, W * Math.min(1, t / total), 8);
 }
 
+/** Живой голос с телефона: обрезаем тишину по краям, сводим в моно и выравниваем громкость. */
+function tidy(ac, buf) {
+  const n = buf.length, ch = buf.numberOfChannels, mono = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / ch; }
+  // громкость по окнам 20 мс: тишина — окна заметно тише самых громких
+  const win = Math.round(buf.sampleRate * 0.02), rms = [];
+  for (let i = 0; i < n; i += win) { let e = 0; const end = Math.min(n, i + win); for (let j = i; j < end; j++) e += mono[j] * mono[j]; rms.push(Math.sqrt(e / (end - i))); }
+  const loud = [...rms].sort((a, b) => b - a)[Math.floor(rms.length * 0.1)] || 0;
+  const thr = Math.max(0.004, loud * 0.12);
+  let a = rms.findIndex((r) => r > thr), b = rms.length - 1 - [...rms].reverse().findIndex((r) => r > thr);
+  if (a < 0) { a = 0; b = rms.length - 1; }
+  const from = Math.max(0, a * win - Math.round(buf.sampleRate * 0.12));
+  const to = Math.min(n, (b + 1) * win + Math.round(buf.sampleRate * 0.25));
+  let peak = 0; for (let i = from; i < to; i++) peak = Math.max(peak, Math.abs(mono[i]));
+  const gain = peak > 0 ? Math.min(0.9 / peak, 0.16 / Math.max(loud, 1e-4), 6) : 1; // ровный уровень, без клиппинга
+  const out = ac.createBuffer(1, to - from, buf.sampleRate), o = out.getChannelData(0);
+  for (let i = from; i < to; i++) o[i - from] = mono[i] * gain;
+  return out;
+}
+
 async function main() {
-  const name = new URLSearchParams(location.search).get('m');
-  const m = await (await fetch(name)).json();
+  const q = new URLSearchParams(location.search);
+  const m = await (await fetch(q.get('m'))).json();
   const ac = new AudioContext({ sampleRate: 48000 });
+  if (q.has('probe')) { // только длительности реплик (для субтитров .srt)
+    const d = [];
+    for (const s of m.scenes) d.push(tidy(ac, await ac.decodeAudioData(await (await fetch(s.wav)).arrayBuffer())).duration);
+    status('durs ' + JSON.stringify(d.map((x) => +x.toFixed(3))));
+    return;
+  }
   let t = 0.6; // короткая пауза в начале
   for (const s of m.scenes) {
     s.img = await loadImg(s.png);
-    const buf = await ac.decodeAudioData(await (await fetch(s.wav)).arrayBuffer());
+    const buf = tidy(ac, await ac.decodeAudioData(await (await fetch(s.wav)).arrayBuffer()));
     s.buf = buf; s.speech = buf.duration; s.dur = buf.duration + (s.pause ?? 0.9); s.start = t; t += s.dur;
     s.subs = chunks(s.say, s.speech);
     s.chapterTitle = m.chapters.find((c) => c.id === s.chapter)?.title || '';

@@ -2,6 +2,9 @@
 //
 //   node scripts/make_video.mjs              — всё: кадры, озвучка, запись видео (≈ длина ролика)
 //   node scripts/make_video.mjs --frames     — только кадры (проверить картинку)
+//   node scripts/make_video.mjs --reuse --voice docs/video/voice — записать ролик заново с живым голосом:
+//       файлы 01.mp3 … 28.mp3 (или wav/m4a/ogg/opus), номер = номер сцены в docs/video/ТЕКСТ_ОЗВУЧКИ.md.
+//       Тишина в начале и в конце обрезается, громкость выравнивается. Нет файла — остаётся синтезированный голос.
 //
 // Что делает: запускает Коробку с ВРЕМЕННОЙ папкой данных (ZNANIE_DATA — данные школы не трогаются),
 // снимает экраны через Edge/Chrome (протокол DevTools), озвучивает текст голосом Windows (ru-RU),
@@ -9,8 +12,8 @@
 // Без ffmpeg и внешних библиотек.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { join, extname, dirname } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, statSync, readdirSync, copyFileSync } from 'node:fs';
+import { join, extname, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { SCENES, CHAPTERS } from './video/scenes.mjs';
@@ -22,12 +25,14 @@ const BUILD = join(OUT, 'build');
 const APP = 8010, STATIC = 8011, CDP = 9333;
 const onlyFrames = process.argv.includes('--frames');
 const reuse = process.argv.includes('--reuse'); // кадры и озвучка уже есть — только записать ролик заново
+const voiceArg = process.argv.indexOf('--voice');
+const VOICE = voiceArg > 0 ? resolve(process.argv[voiceArg + 1] || join('docs', 'video', 'voice')) : null; // папка с живой озвучкой
 mkdirSync(BUILD, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('[видео]', ...a);
 
 // ---------- статический сервер: кадры, звук, приём готового ролика ----------
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.wav': 'audio/wav', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.oga': 'audio/ogg', '.webm': 'audio/webm', '.flac': 'audio/flac', '.css': 'text/css', '.svg': 'image/svg+xml' };
 let uploaded = null;
 const statics = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -187,13 +192,6 @@ async function captureScene(s) {
 }
 
 // ---------- озвучка (голос Windows ru-RU) ----------
-function wavDuration(file) {
-  const b = readFileSync(file);
-  const rate = b.readUInt32LE(28);
-  let i = 12;
-  while (i < b.length - 8) { const id = b.toString('ascii', i, i + 4); const size = b.readUInt32LE(i + 4); if (id === 'data') return size / rate; i += 8 + size; }
-  return 0;
-}
 function tts(items) {
   const list = join(BUILD, 'tts.json');
   writeFileSync(list, JSON.stringify(items), 'utf8');
@@ -225,22 +223,50 @@ try {
     manifest.scenes.push({ id: s.id, chapter: s.chapter, title: s.title || '', say: s.say, kind: s.shot.kind, phone: s.shot.kind === 'phone', install: s.chapter === 'install',
       png: '/' + png.slice(ROOT.length + 1).replace(/\\/g, '/'), wav: `/docs/video/build/${s.id}.wav` });
   }
-  if (reuse) manifest.scenes = JSON.parse(readFileSync(join(BUILD, 'manifest.json'), 'utf8')).scenes;
+  if (reuse) {
+    // кадры прежние, текст и порядок — из scenes.mjs (его можно было поправить)
+    const old = Object.fromEntries(JSON.parse(readFileSync(join(BUILD, 'manifest.json'), 'utf8')).scenes.map((x) => [x.id, x]));
+    manifest.scenes = SCENES.map((s) => ({ ...old[s.id], say: s.say, title: s.title || '', wav: `/docs/video/build/${s.id}.wav` }));
+  }
   if (!onlyFrames) {
     log('озвучка…');
     if (!reuse) tts(SCENES.map((s) => ({ file: join(BUILD, `${s.id}.wav`), text: spoken(s.say) })));
-    // Тайминги и субтитры (SRT) — для монтажа, если ролик будут переозвучивать живым голосом.
+    if (VOICE) {
+      // Живой голос: «07.mp3», «07_install-checks.m4a», «install-checks.wav» — по номеру или id сцены.
+      const files = existsSync(VOICE) ? readdirSync(VOICE).filter((f) => MIME[extname(f).toLowerCase()]?.startsWith('audio/')) : [];
+      mkdirSync(join(BUILD, 'voice'), { recursive: true });
+      const missing = [];
+      manifest.scenes.forEach((s, i) => {
+        const n = i + 1;
+        const f = files.find((x) => { const b = x.slice(0, -extname(x).length).toLowerCase(); return b === s.id || Number(b.match(/^d+/)?.[0]) === n; });
+        if (!f) { missing.push(`${n} ${s.id}`); s.wav = `/docs/video/build/${s.id}.wav`; return; }
+        const ext = extname(f).toLowerCase();
+        copyFileSync(join(VOICE, f), join(BUILD, 'voice', s.id + ext));
+        s.wav = `/docs/video/build/voice/${s.id}${ext}`;
+      });
+      log(`живой голос: ${SCENES.length - missing.length} из ${SCENES.length} сцен` + (missing.length ? `; синтезированный голос в: ${missing.join(', ')}` : ''));
+    }
+    writeFileSync(join(BUILD, 'manifest.json'), JSON.stringify(manifest));
+    // Длительность каждой реплики считает браузер (после обрезки тишины) — так же, как при записи.
+    await page('Emulation.clearDeviceMetricsOverride');
+    await go(`http://127.0.0.1:${STATIC}/scripts/video/recorder.html?m=/docs/video/build/manifest.json&probe=1`, 500);
+    let durs = null;
+    for (let k = 0; k < 120 && !durs; k++) {
+      const title = await evalJS('return document.title');
+      if (/^error/.test(title || '')) throw new Error(title);
+      if (/^durs /.test(title || '')) durs = JSON.parse(title.slice(5));
+      else await sleep(500);
+    }
+    // Тайминги и субтитры (SRT).
     let t = 0.6; let srt = ''; let n = 1; const rows = [];
     const fmt = (x) => { const ms = Math.round(x * 1000); const h = Math.floor(ms / 3600000); const m = Math.floor(ms / 60000) % 60; const sec = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
     for (const s of manifest.scenes) {
-      const d = wavDuration(join(ROOT, s.wav)); rows.push({ id: s.id, start: t, dur: d + 0.9 });
+      const d = durs[n - 1]; rows.push({ id: s.id, start: t, dur: d + 0.9 });
       srt += `${n++}\n${fmt(t)} --> ${fmt(t + d)}\n${s.say}\n\n`; t += d + 0.9;
     }
     writeFileSync(join(OUT, 'Znanie_v_korobke_video.srt'), srt, 'utf8');
     writeFileSync(join(BUILD, 'timings.json'), JSON.stringify({ total: t + 0.8, rows }, null, 1));
-    writeFileSync(join(BUILD, 'manifest.json'), JSON.stringify(manifest));
     log(`запись ролика ≈ ${Math.round(t)} с (идёт в реальном времени)…`);
-    await page('Emulation.clearDeviceMetricsOverride');
     await go(`http://127.0.0.1:${STATIC}/scripts/video/recorder.html?m=/docs/video/build/manifest.json`, 1000);
     for (;;) {
       await sleep(5000);
