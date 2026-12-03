@@ -28,23 +28,52 @@ function tidy(ac, buf) {
   return out;
 }
 
+/** Плотная речь: паузы внутри фразы длиннее maxGap сокращаем до keep (с мягкими краями). */
+function squeeze(ac, buf, maxGap = 0.38, keep = 0.22) {
+  const d = buf.getChannelData(0), sr = buf.sampleRate, win = Math.round(sr * 0.02), rms = [];
+  for (let i = 0; i < d.length; i += win) { let e = 0; const end = Math.min(d.length, i + win); for (let j = i; j < end; j++) e += d[j] * d[j]; rms.push(Math.sqrt(e / (end - i))); }
+  const loud = [...rms].sort((a, b) => b - a)[Math.floor(rms.length * 0.1)] || 0, thr = Math.max(0.004, loud * 0.1);
+  const cut = []; let st = -1;
+  rms.forEach((r, k) => { if (r < thr) { if (st < 0) st = k; } else { if (st >= 0 && (k - st) * 0.02 > maxGap) cut.push([st * win + Math.round(keep * sr / 2), k * win - Math.round(keep * sr / 2)]); st = -1; } });
+  if (!cut.length) return buf;
+  const parts = []; let p = 0; for (const [a, z] of cut) { parts.push([p, a]); p = z; } parts.push([p, d.length]);
+  const len = parts.reduce((x, [a, z]) => x + z - a, 0), out = ac.createBuffer(1, len, sr), o = out.getChannelData(0), fade = Math.round(sr * 0.01);
+  let w = 0; for (const [a, z] of parts) { for (let i = a; i < z; i++) { const k = Math.min(1, (i - a) / fade, (z - 1 - i) / fade); o[w++] = d[i] * (parts.length > 1 ? Math.max(0, k) : 1); } }
+  return out;
+}
+
 async function main() {
   const m = await (await fetch(new URLSearchParams(location.search).get('m'))).json();
   const F = m.frames, ac = new AudioContext({ sampleRate: 48000 });
   // раскладка блоков на выходной шкале
-  let t = 0; const tl = [];
+  // --target N: уложить ролик в N секунд — плотные паузы в речи, картинка подгоняется под голос в каждом блоке,
+  // а если всё ещё длинно — речь чуть быстрее (не больше 1,08×).
+  const tight = !!m.target, LEAD = tight ? 0.1 : 0.3, TAIL = tight ? 0.35 : 0.7, OUTRO = 3.5;
+  const blocks = [];
   for (const b of m.blocks) {
     const skips = b.skips || [], shot = b.end - b.start - skips.reduce((x, [a, z]) => x + z - a, 0);
     let buf = null;
-    if (m.audio[b.n]) buf = tidy(ac, await ac.decodeAudioData(await (await fetch(m.audio[b.n])).arrayBuffer()));
-    // --fit: если картинка заметно длиннее голоса, ускоряем её (до 2×), чтобы экран не шёл молча; финальную карточку не трогаем
-    const last = b === m.blocks[m.blocks.length - 1];
-    const speed = m.fit && buf && !last && shot - (buf.duration + 0.7) > 3 ? Math.min(2, shot / (buf.duration + 0.7)) : 1;
-    const dur = Math.max(shot / speed, buf ? buf.duration + 0.7 : 0);
-    tl.push({ n: b.n, title: b.title, out: t, dur, src: b.start, shot, buf, skips, speed }); t += dur;
+    if (m.audio[b.n]) { buf = tidy(ac, await ac.decodeAudioData(await (await fetch(m.audio[b.n])).arrayBuffer())); if (tight) buf = squeeze(ac, buf); }
+    blocks.push({ b, shot, skips, buf, last: b === m.blocks[m.blocks.length - 1] });
   }
-  const total = t;
+  const layout = (rate) => {
+    let t = 0; const tl = [];
+    for (const { b, shot, skips, buf, last } of blocks) {
+      const voice = buf ? buf.duration / rate : 0, need = buf ? LEAD + voice + TAIL : 0;
+      let speed = 1;
+      if (last && tight) speed = Math.max(1, shot / (LEAD + voice + OUTRO));
+      else if (buf && (tight ? shot > need : m.fit && shot - (buf.duration + 0.7) > 3)) speed = Math.min(tight ? 2.5 : 2, shot / need);
+      const dur = Math.max(shot / speed, need);
+      tl.push({ n: b.n, title: b.title, out: t, dur, src: b.start, shot, buf, skips, speed, rate }); t += dur;
+    }
+    return { tl, total: t };
+  };
+  let rate = 1, L = layout(1);
+  while (tight && L.total > m.target && rate < 1.08) { rate = +(rate + 0.005).toFixed(3); L = layout(rate); }
+  const { tl, total } = L;
+  window.layout = { total, rate };
   window.timeline = tl.map(({ n, title, out, dur, speed }) => ({ n, title, out: +out.toFixed(2), dur: +dur.toFixed(2), speed: +speed.toFixed(2) }));
+  if (new URLSearchParams(location.search).has('probe')) { status('probe ' + JSON.stringify({ total: +total.toFixed(1), rate })); return; }
   // кадр для момента записи: последний с t ≤ src (бинарный поиск)
   const at = (src) => { let lo = 0, hi = F.length - 1, r = 0; while (lo <= hi) { const mid = (lo + hi) >> 1; if (F[mid].t <= src) { r = mid; lo = mid + 1; } else hi = mid - 1; } return r; };
   const cache = new Map(); let loading = 0;
@@ -60,7 +89,7 @@ async function main() {
   const done = new Promise((ok) => (rec.onstop = ok));
   await ac.resume();
   const t0 = ac.currentTime + 0.4;
-  for (const b of tl) if (b.buf) { const s = ac.createBufferSource(); s.buffer = b.buf; s.connect(dest); s.start(t0 + b.out + 0.3); }
+  for (const b of tl) if (b.buf) { const s = ac.createBufferSource(); s.buffer = b.buf; s.playbackRate.value = b.rate; s.connect(dest); s.start(t0 + b.out + LEAD); }
   // тихий генератор держит звуковую дорожку живой, даже если голоса нет
   const osc = ac.createOscillator(), mute = ac.createGain(); mute.gain.value = 0; osc.connect(mute).connect(dest); osc.start();
   rec.start(1000);

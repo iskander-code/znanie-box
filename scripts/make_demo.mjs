@@ -3,6 +3,7 @@
 //
 //   node scripts/make_demo.mjs                              — запись экрана + сборка ролика (без голоса)
 //   node scripts/make_demo.mjs --render --voice <папка>     — пересобрать с голосом: 01.m4a … 18.m4a
+//   … --target 180                                           — уложить ролик в 180 с (плотные паузы, подгонка, речь до 1,08×)
 //   … --fit                                                 — подогнать картинку под голос: ускорить (до 2×) блоки, где экран идёт молча
 //
 // Если голос в блоке длиннее картинки, последний кадр блока придерживается — речь и экран не расходятся.
@@ -273,7 +274,7 @@ async function render() {
     }
     log(`голос: ${Object.keys(audio).length} из ${cap.blocks.length} блоков`);
   }
-  writeFileSync(join(BUILD, 'render.json'), JSON.stringify({ ...cap, audio, fit: process.argv.includes('--fit'), frameBase: '/docs/video/build/demo/frames/' }));
+  writeFileSync(join(BUILD, 'render.json'), JSON.stringify({ ...cap, audio, fit: process.argv.includes('--fit'), target: Number(process.argv[process.argv.indexOf('--target') + 1]) || 0, frameBase: '/docs/video/build/demo/frames/' }));
   log('сборка ролика (в реальном времени)…');
   await page('Page.navigate', { url: `http://127.0.0.1:${STATIC}/scripts/video/demo-player.html?m=/docs/video/build/demo/render.json` });
   for (;;) {
