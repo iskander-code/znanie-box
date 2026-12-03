@@ -16,5 +16,6 @@ data/uploads/
 wheels/*.whl
 docs/video/build/
 docs/video/voice/
+docs/video/voice-demo/
 docs/video/*.mp4
 docs/video/*.webm
