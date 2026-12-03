@@ -5,6 +5,7 @@
 **Демо-сайт:** https://iskander-code.github.io/znanie-box/
 
 📘 **Полная документация** (архитектура, роли, API, замеры, ограничения): [DOCUMENTATION.md](DOCUMENTATION.md)
+📽️ **Видео-презентация**: [Instagram](https://www.instagram.com/p/Dgfc_foqJfr/)
 
 ## Как подключить Коробку — 4 шага
 
