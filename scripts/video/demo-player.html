@@ -37,16 +37,19 @@ async function main() {
     const skips = b.skips || [], shot = b.end - b.start - skips.reduce((x, [a, z]) => x + z - a, 0);
     let buf = null;
     if (m.audio[b.n]) buf = tidy(ac, await ac.decodeAudioData(await (await fetch(m.audio[b.n])).arrayBuffer()));
-    const dur = Math.max(shot, buf ? buf.duration + 0.7 : 0);
-    tl.push({ n: b.n, title: b.title, out: t, dur, src: b.start, shot, buf, skips }); t += dur;
+    // --fit: если картинка заметно длиннее голоса, ускоряем её (до 2×), чтобы экран не шёл молча; финальную карточку не трогаем
+    const last = b === m.blocks[m.blocks.length - 1];
+    const speed = m.fit && buf && !last && shot - (buf.duration + 0.7) > 3 ? Math.min(2, shot / (buf.duration + 0.7)) : 1;
+    const dur = Math.max(shot / speed, buf ? buf.duration + 0.7 : 0);
+    tl.push({ n: b.n, title: b.title, out: t, dur, src: b.start, shot, buf, skips, speed }); t += dur;
   }
   const total = t;
-  window.timeline = tl.map(({ n, title, out, dur }) => ({ n, title, out: +out.toFixed(2), dur: +dur.toFixed(2) }));
+  window.timeline = tl.map(({ n, title, out, dur, speed }) => ({ n, title, out: +out.toFixed(2), dur: +dur.toFixed(2), speed: +speed.toFixed(2) }));
   // кадр для момента записи: последний с t ≤ src (бинарный поиск)
   const at = (src) => { let lo = 0, hi = F.length - 1, r = 0; while (lo <= hi) { const mid = (lo + hi) >> 1; if (F[mid].t <= src) { r = mid; lo = mid + 1; } else hi = mid - 1; } return r; };
   const cache = new Map(); let loading = 0;
   const load = async (i) => { if (cache.has(i) || i >= F.length) return; cache.set(i, null); loading++; try { cache.set(i, await createImageBitmap(await (await fetch(m.frameBase + F[i].f)).blob())); } finally { loading--; } };
-  const srcAt = (now) => { const b = tl.find((x) => now >= x.out && now < x.out + x.dur) || tl[tl.length - 1]; let s = b.src + Math.min(now - b.out, b.shot); for (const [a, z] of b.skips) if (s >= a) s += z - a; return s; };
+  const srcAt = (now) => { const b = tl.find((x) => now >= x.out && now < x.out + x.dur) || tl[tl.length - 1]; let s = b.src + Math.min((now - b.out) * b.speed, b.shot); for (const [a, z] of b.skips) if (s >= a) s += z - a; return s; };
   for (let i = 0; i < 40; i++) await load(i);
 
   const dest = ac.createMediaStreamDestination();
