@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Сборка демо</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// Собирает ролик из записи экрана (кадры screencast) и, если есть, голоса по блокам.
+// Время — по часам звука; блок длится max(запись, голос + пауза), лишнее время — стоп-кадр.
+const W = 1920, H = 1080, FPS = 30, AHEAD = 3;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const status = (s) => { document.title = s; };
+
+/** Голос с телефона: обрезаем тишину по краям, моно, ровная громкость (как в recorder.html). */
+function tidy(ac, buf) {
+  const n = buf.length, ch = buf.numberOfChannels, mono = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / ch; }
+  const win = Math.round(buf.sampleRate * 0.02), rms = [];
+  for (let i = 0; i < n; i += win) { let e = 0; const end = Math.min(n, i + win); for (let j = i; j < end; j++) e += mono[j] * mono[j]; rms.push(Math.sqrt(e / (end - i))); }
+  const loud = [...rms].sort((a, b) => b - a)[Math.floor(rms.length * 0.1)] || 0, thr = Math.max(0.004, loud * 0.12);
+  let a = rms.findIndex((r) => r > thr), b = rms.length - 1 - [...rms].reverse().findIndex((r) => r > thr);
+  if (a < 0) { a = 0; b = rms.length - 1; }
+  const from = Math.max(0, a * win - Math.round(buf.sampleRate * 0.12)), to = Math.min(n, (b + 1) * win + Math.round(buf.sampleRate * 0.25));
+  let peak = 0; for (let i = from; i < to; i++) peak = Math.max(peak, Math.abs(mono[i]));
+  const gain = peak > 0 ? Math.min(0.9 / peak, 0.16 / Math.max(loud, 1e-4), 6) : 1;
+  const out = ac.createBuffer(1, to - from, buf.sampleRate), o = out.getChannelData(0);
+  for (let i = from; i < to; i++) o[i - from] = mono[i] * gain;
+  return out;
+}
+
+async function main() {
+  const m = await (await fetch(new URLSearchParams(location.search).get('m'))).json();
+  const F = m.frames, ac = new AudioContext({ sampleRate: 48000 });
+  // раскладка блоков на выходной шкале
+  let t = 0; const tl = [];
+  for (const b of m.blocks) {
+    const skips = b.skips || [], shot = b.end - b.start - skips.reduce((x, [a, z]) => x + z - a, 0);
+    let buf = null;
+    if (m.audio[b.n]) buf = tidy(ac, await ac.decodeAudioData(await (await fetch(m.audio[b.n])).arrayBuffer()));
+    const dur = Math.max(shot, buf ? buf.duration + 0.7 : 0);
+    tl.push({ n: b.n, title: b.title, out: t, dur, src: b.start, shot, buf, skips }); t += dur;
+  }
+  const total = t;
+  window.timeline = tl.map(({ n, title, out, dur }) => ({ n, title, out: +out.toFixed(2), dur: +dur.toFixed(2) }));
+  // кадр для момента записи: последний с t ≤ src (бинарный поиск)
+  const at = (src) => { let lo = 0, hi = F.length - 1, r = 0; while (lo <= hi) { const mid = (lo + hi) >> 1; if (F[mid].t <= src) { r = mid; lo = mid + 1; } else hi = mid - 1; } return r; };
+  const cache = new Map(); let loading = 0;
+  const load = async (i) => { if (cache.has(i) || i >= F.length) return; cache.set(i, null); loading++; try { cache.set(i, await createImageBitmap(await (await fetch(m.frameBase + F[i].f)).blob())); } finally { loading--; } };
+  const srcAt = (now) => { const b = tl.find((x) => now >= x.out && now < x.out + x.dur) || tl[tl.length - 1]; let s = b.src + Math.min(now - b.out, b.shot); for (const [a, z] of b.skips) if (s >= a) s += z - a; return s; };
+  for (let i = 0; i < 40; i++) await load(i);
+
+  const dest = ac.createMediaStreamDestination();
+  const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const type = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'].find((x) => MediaRecorder.isTypeSupported(x));
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4_000_000, audioBitsPerSecond: 160_000 });
+  const parts = []; rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  const done = new Promise((ok) => (rec.onstop = ok));
+  await ac.resume();
+  const t0 = ac.currentTime + 0.4;
+  for (const b of tl) if (b.buf) { const s = ac.createBufferSource(); s.buffer = b.buf; s.connect(dest); s.start(t0 + b.out + 0.3); }
+  // тихий генератор держит звуковую дорожку живой, даже если голоса нет
+  const osc = ac.createOscillator(), mute = ac.createGain(); mute.gain.value = 0; osc.connect(mute).connect(dest); osc.start();
+  rec.start(1000);
+  let shown = -1;
+  const timer = setInterval(() => {
+    const now = ac.currentTime - t0;
+    const src = srcAt(Math.max(0, now));
+    let i = at(src);
+    while (i > 0 && !cache.get(i)) i--; // кадр ещё грузится — показываем предыдущий
+    const bmp = cache.get(i);
+    if (bmp) { g.drawImage(bmp, 0, 0, W, H); shown = i; } // рисуем каждый тик: иначе в паузах нет кадров и видео «обгоняет» время
+    for (const [k, v] of cache) if (k < i - 2) { v?.close?.(); cache.delete(k); }
+    const until = at(src + AHEAD);
+    for (let k = i; k <= until && loading < 8; k++) if (!cache.has(k)) load(k);
+    status(`rec ${Math.round(Math.max(0, now))}/${Math.round(total)} c`);
+    if (now >= total + 0.3) { clearInterval(timer); rec.stop(); }
+  }, 1000 / FPS);
+  await done;
+  const blob = new Blob(parts, { type });
+  status('upload');
+  await fetch('/upload', { method: 'POST', body: blob });
+  status(`done ${Math.round(total)}s ${Math.round(blob.size / 1e6)}MB`);
+}
+main().catch((e) => status('error ' + e.message));
+</script>
+</body>
+</html>
